@@ -7,6 +7,7 @@ use jiff::Timestamp;
 
 use crate::stats::Mr;
 use crate::store::Store;
+use crate::weather::{Place, Report, Weather};
 
 const DAYS: i64 = 200;
 const REPOS: [&str; 16] = [
@@ -69,6 +70,16 @@ pub fn store(now: Timestamp) -> Store {
     store.covered_from = Some(now - DAYS * 86_400);
     store.synced_to = Some(now);
     store
+}
+
+/// Stands in for `weather::watch`: goes through every kind of weather.
+pub fn weather(places: Receiver<Option<Place>>, report: impl Fn(Report)) {
+    for weather in Weather::ALL.into_iter().cycle() {
+        report(Report::Weather(weather));
+        if places.recv_timeout(Duration::from_secs(10)) == Err(RecvTimeoutError::Disconnected) {
+            return;
+        }
+    }
 }
 
 /// Stands in for `sync::run`: something merges every 10 seconds, or when `refresh` asks.

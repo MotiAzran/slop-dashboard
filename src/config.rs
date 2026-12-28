@@ -11,6 +11,8 @@ use crate::forge::Forge;
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub forge: Forge,
+    /// Where to take the weather from.
+    pub city: Option<String>,
 }
 
 impl Config {
@@ -36,6 +38,13 @@ mod tests {
         assert_eq!(parse(""), Ok(Forge::GitLab));
         assert!(parse("forge = \"svn\"").is_err());
         assert!(parse("forg = \"github\"").is_err());
+    }
+
+    #[test]
+    fn the_file_can_name_a_city() {
+        let config: Config = toml::from_str("city = \"Springfield\"").unwrap();
+        assert_eq!(config.city.as_deref(), Some("Springfield"));
+        assert_eq!(Config::default().city, None);
     }
 
     #[test]

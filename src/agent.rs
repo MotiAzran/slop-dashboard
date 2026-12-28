@@ -19,9 +19,12 @@ use jiff::{Zoned, civil::Date};
 use crate::forge::Forge;
 use crate::stats::{Dashboard, compact, full};
 use crate::store::Store;
-use crate::{mock, platform, sync, update, window};
+use crate::weather::{self, Place, Point, Report, Weather};
+use crate::{location, mock, platform, sync, update, window};
 
 pub const BACKGROUND_FLAG: &str = "--background";
+/// How often to look whether the computer moved.
+const LOCATE_INTERVAL: Duration = Duration::from_secs(3 * 60 * 60);
 
 enum Msg {
     Data {
@@ -33,6 +36,9 @@ enum Msg {
     Open(Option<Date>),
     /// A newer version is out.
     Update(String),
+    Weather(Report),
+    Locate,
+    Located(Result<Point, String>),
     WindowClosed {
         failed: bool,
     },
@@ -48,8 +54,8 @@ pub enum Mode {
     Mock,
 }
 
-/// `date` is the day to show first instead of today.
-pub fn run(forge: Forge, mode: Mode, date: Option<Date>) -> ExitCode {
+/// `date` is the day to show first instead of today. `city` is where to take the weather from.
+pub fn run(forge: Forge, mode: Mode, date: Option<Date>, city: Option<String>) -> ExitCode {
     let open = mode != Mode::Background;
     let dir = forge.dir(&if mode == Mode::Mock {
         std::env::temp_dir().join("slop-meter-mock")
@@ -66,6 +72,8 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>) -> ExitCode {
     let port_file = dir.join("port");
     // The setting is on while this file exists.
     let oled_file = dir.join("oled");
+    // The weather follows the computer's location while this file exists. It has the last known one.
+    let location_file = dir.join("location");
     // The lock lasts as long as this file handle, so it has to stay alive until exit.
     let lock = match std::fs::File::create(dir.join("lock")) {
         Ok(lock) => lock,
@@ -123,7 +131,39 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>) -> ExitCode {
         });
     }
 
+    let (places, placed) = channel();
+    std::thread::spawn({
+        let proxy = proxy.clone();
+        move || {
+            let report = |report| drop(proxy.send_event(Msg::Weather(report)));
+            match mode {
+                Mode::Mock => mock::weather(placed, report),
+                _ => weather::watch(placed, report),
+            }
+        }
+    });
+    let locates = city.is_none() && location_file.exists();
+    if let Some(city) = &city {
+        let _ = places.send(Some(Place::City(city.clone())));
+    } else if let Some(point) = std::fs::read_to_string(&location_file)
+        .ok()
+        .and_then(|text| Point::parse(&text))
+    {
+        let _ = places.send(Some(Place::Point(point)));
+    }
+    std::thread::spawn({
+        let proxy = proxy.clone();
+        move || {
+            while proxy.send_event(Msg::Locate).is_ok() {
+                std::thread::sleep(LOCATE_INTERVAL);
+            }
+        }
+    });
+
     let mut tray = None;
+    let mut weather = Weather::default();
+    // The user just turned the location on, and should hear if it fails.
+    let mut asked_to_locate = false;
     let mut child: Option<Sender<Arc<str>>> = None;
     let mut data: Option<Arc<str>> = None;
     let mut newer: Option<String> = None;
@@ -136,7 +176,7 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>) -> ExitCode {
         match event {
             Event::NewEvents(StartCause::Init) => {
                 // On Linux this panics when the tray library is missing.
-                tray = match catch_unwind(|| Tray::new(forge, oled_file.exists())) {
+                tray = match catch_unwind(|| Tray::new(forge, oled_file.exists(), city.as_deref(), locates)) {
                     Ok(Ok(tray)) => Some(tray),
                     Ok(Err(e)) => {
                         eprintln!("no tray icon: {e}");
@@ -176,6 +216,47 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>) -> ExitCode {
                 }
                 newer = Some(version);
             }
+            Event::UserEvent(Msg::Weather(Report::Weather(latest))) => {
+                weather = latest;
+                if let Some(child) = &child {
+                    let _ = child.send(window::weather_line(weather).into());
+                }
+            }
+            Event::UserEvent(Msg::Weather(Report::UnknownCity(city))) => {
+                platform::alert(&format!(
+                    "Slop Meter can't find the city \"{city}\" to get its weather. Try another spelling or a bigger city nearby in {}.",
+                    platform::config_file().display()
+                ));
+            }
+            Event::UserEvent(Msg::Locate) => {
+                if city.is_none() && location_file.exists() {
+                    let proxy = proxy.clone();
+                    location::find(move |found| drop(proxy.send_event(Msg::Located(found))));
+                }
+            }
+            // The option may have been turned off in the meantime.
+            Event::UserEvent(Msg::Located(_)) if !location_file.exists() => {}
+            Event::UserEvent(Msg::Located(Ok(point))) => {
+                asked_to_locate = false;
+                if let Err(e) = std::fs::write(&location_file, point.to_string()) {
+                    eprintln!("couldn't save the location: {e}");
+                }
+                let _ = places.send(Some(Place::Point(point)));
+            }
+            Event::UserEvent(Msg::Located(Err(message))) => {
+                if std::mem::take(&mut asked_to_locate) {
+                    let _ = std::fs::remove_file(&location_file);
+                    if let Some(tray) = &tray {
+                        tray.location.set_checked(false);
+                    }
+                    platform::alert(&format!(
+                        "{message} You can also name a city in {}, like city = \"London\".",
+                        platform::config_file().display()
+                    ));
+                } else {
+                    eprintln!("{message}");
+                }
+            }
             Event::UserEvent(Msg::WindowClosed { failed }) => {
                 child = None;
                 if failed {
@@ -203,6 +284,21 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>) -> ExitCode {
                         }
                     }
                 }
+                LOCATION => {
+                    if let Some(tray) = &tray {
+                        asked_to_locate = tray.location.is_checked();
+                        let saved = if asked_to_locate {
+                            std::fs::write(&location_file, "")
+                        } else {
+                            let _ = places.send(None);
+                            std::fs::remove_file(&location_file)
+                        };
+                        match saved {
+                            Ok(()) => drop(proxy.send_event(Msg::Locate)),
+                            Err(e) => eprintln!("couldn't save the location setting: {e}"),
+                        }
+                    }
+                }
                 UPDATE => drop(webbrowser::open(update::PAGE)),
                 SYNC => drop(refresh.send(())),
                 LOGIN => {
@@ -227,6 +323,7 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>) -> ExitCode {
                         let _ = tx.send(window::show_line(date).into());
                         let _ = tx.send(json.clone());
                         let _ = tx.send(window::oled_line(oled_file.exists()).into());
+                        let _ = tx.send(window::weather_line(weather).into());
                         if let Some(version) = &newer {
                             let _ = tx.send(window::update_line(version).into());
                         }
@@ -311,6 +408,7 @@ const OPEN: &str = "open";
 const UPDATE: &str = "update";
 const SYNC: &str = "sync";
 const OLED: &str = "oled";
+const LOCATION: &str = "location";
 const LOGIN: &str = "login";
 const QUIT: &str = "quit";
 
@@ -320,11 +418,18 @@ struct Tray {
     menu: Menu,
     login: CheckMenuItem,
     oled: CheckMenuItem,
+    location: CheckMenuItem,
     update: Option<MenuItem>,
 }
 
 impl Tray {
-    fn new(forge: Forge, oled: bool) -> Result<Self, Box<dyn std::error::Error>> {
+    /// `city` is the one from the config file, which wins over the location.
+    fn new(
+        forge: Forge,
+        oled: bool,
+        city: Option<&str>,
+        locates: bool,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let login = CheckMenuItem::with_id(
             LOGIN,
             "Start at Login",
@@ -333,12 +438,22 @@ impl Tray {
             None,
         );
         let oled = CheckMenuItem::with_id(OLED, "Protect OLED Screen", true, oled, None);
+        let location = match city {
+            Some(city) => {
+                let text = format!("Weather in {}", city.replace('&', "&&"));
+                CheckMenuItem::with_id(LOCATION, text, false, true, None)
+            }
+            None => {
+                CheckMenuItem::with_id(LOCATION, "Use My Location for Weather", true, locates, None)
+            }
+        };
         let menu = Menu::with_items(&[
             &MenuItem::with_id(OPEN, "Open Slop Meter", true, None),
             &MenuItem::with_id(SYNC, "Sync Now", true, None),
             &PredefinedMenuItem::separator(),
             &login,
             &oled,
+            &location,
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id(QUIT, "Quit Slop Meter", true, None),
         ])?;
@@ -365,6 +480,7 @@ impl Tray {
             menu,
             login,
             oled,
+            location,
             update: None,
         })
     }

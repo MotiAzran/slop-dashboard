@@ -10,6 +10,8 @@
 <key>CFBundleShortVersionString</key><string>@VERSION@</string>
 <key>CFBundleVersion</key><string>@VERSION@</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>NSLocationUsageDescription</key><string>Your location is used to show your weather in the city.</string>
+<key>NSLocationWhenInUseUsageDescription</key><string>Your location is used to show your weather in the city.</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

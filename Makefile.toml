@@ -64,7 +64,7 @@ fn stub
     text = set "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: '${2}'\n...\n"
     writefile ${root}/${1}.tbd ${text}
 end
-frameworks = array AppKit/Versions/C ApplicationServices/Versions/A Carbon/Versions/A ColorSync/Versions/A CoreFoundation/Versions/A CoreGraphics/Versions/A CoreServices/Versions/A CoreVideo/Versions/A Foundation/Versions/C QuartzCore/Versions/A Security/Versions/A WebKit/Versions/A
+frameworks = array AppKit/Versions/C ApplicationServices/Versions/A Carbon/Versions/A ColorSync/Versions/A CoreFoundation/Versions/A CoreGraphics/Versions/A CoreLocation/Versions/A CoreServices/Versions/A CoreVideo/Versions/A Foundation/Versions/C QuartzCore/Versions/A Security/Versions/A WebKit/Versions/A
 for framework in ${frameworks}
     parts = split ${framework} /
     name = array_get ${parts} 0

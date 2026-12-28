@@ -36,18 +36,15 @@ fn main() -> ExitCode {
             }
         }
     }
-    let forge = match forge.map_or_else(
-        || Config::load(&platform::config_file()).map(|config| config.forge),
-        Ok,
-    ) {
-        Ok(forge) => forge,
+    if window {
+        return window::run(forge.unwrap_or_default());
+    }
+    let config = match Config::load(&platform::config_file()) {
+        Ok(config) => config,
         Err(e) => {
             platform::alert(&format!("Slop Meter can't use its config file. {e}"));
             return ExitCode::from(2);
         }
     };
-    if window {
-        return window::run(forge);
-    }
-    agent::run(forge, mode, date)
+    agent::run(forge.unwrap_or(config.forge), mode, date, config.city)
 }

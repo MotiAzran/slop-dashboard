@@ -14,11 +14,13 @@ use crate::forge::Forge;
 use crate::stats::Dashboard;
 use crate::store::Store;
 use crate::ui::{CSS, IDLE_JS, Page};
+use crate::weather::Weather;
 
 pub const FLAG: &str = "--window";
 const SHOW: &str = "show ";
 const UPDATE: &str = "update ";
 const OLED: &str = "oled ";
+const WEATHER: &str = "weather ";
 
 /// The line that brings the window to the front with `date`, or today, in the main view.
 pub fn show_line(date: Option<Date>) -> String {
@@ -36,12 +38,18 @@ pub fn oled_line(on: bool) -> String {
     format!("{OLED}{on}")
 }
 
+/// The line that changes the weather.
+pub fn weather_line(weather: Weather) -> String {
+    format!("{WEATHER}{}", weather.name())
+}
+
 struct Input {
     forge: Forge,
     store: watch::Receiver<Arc<Store>>,
     show: watch::Receiver<Option<Date>>,
     update: watch::Receiver<Option<String>>,
     oled: watch::Receiver<bool>,
+    weather: watch::Receiver<Weather>,
 }
 static INPUT: OnceLock<Input> = OnceLock::new();
 
@@ -50,12 +58,14 @@ pub fn run(forge: Forge) -> ExitCode {
     let (show_tx, show) = watch::channel(None);
     let (update_tx, update) = watch::channel(None);
     let (oled_tx, oled) = watch::channel(false);
+    let (weather_tx, weather) = watch::channel(Weather::default());
     let _ = INPUT.set(Input {
         forge,
         store,
         show,
         update,
         oled,
+        weather,
     });
     std::thread::spawn(move || {
         for line in std::io::stdin().lines().map_while(Result::ok) {
@@ -65,6 +75,8 @@ pub fn run(forge: Forge) -> ExitCode {
                 let _ = update_tx.send(Some(version.into()));
             } else if let Some(on) = line.strip_prefix(OLED) {
                 let _ = oled_tx.send(on == "true");
+            } else if let Some(name) = line.strip_prefix(WEATHER) {
+                let _ = weather_tx.send(Weather::from_name(name).unwrap_or_default());
             } else if let Ok(store) = serde_json::from_str(&line) {
                 let _ = store_tx.send(Arc::new(store));
             }
@@ -96,6 +108,7 @@ fn App() -> Element {
     let mut now = use_signal(Zoned::now);
     let mut update = use_signal(|| input.update.borrow().clone());
     let mut oled = use_signal(|| *input.oled.borrow());
+    let mut weather = use_signal(|| *input.weather.borrow());
     let window = use_window();
 
     use_future(move || async move {
@@ -140,6 +153,16 @@ fn App() -> Element {
             }
         }
     });
+    use_future(move || async move {
+        let mut changes = input.weather.clone();
+        loop {
+            let latest = *changes.borrow_and_update();
+            weather.set(latest);
+            if changes.changed().await.is_err() {
+                return;
+            }
+        }
+    });
     // A new day starts even when nothing is merged.
     use_future(move || async move {
         loop {
@@ -158,7 +181,7 @@ fn App() -> Element {
     let problem = use_memo(move || store.read().problem.clone());
     let host = use_memo(move || store.read().host.clone());
     rsx! {
-        Page { dashboard: dashboard(), problem: problem(), host: host(), update: update(), oled: oled(), forge: input.forge, onopen: move |path| {
+        Page { dashboard: dashboard(), problem: problem(), host: host(), update: update(), oled: oled(), weather: weather(), forge: input.forge, onopen: move |path| {
             if let Some(host) = &store.peek().host {
                 let _ = webbrowser::open(&format!("https://{host}/{path}"));
             }

@@ -9,6 +9,7 @@ use crate::forge::{Forge, Problem};
 use crate::setup::{Guide, Step};
 use crate::stats::{Dashboard, Groups, Row, Summary, full};
 use crate::update;
+use crate::weather::Weather;
 
 pub const CSS: &str = include_str!("style.css");
 /// Gives the document the class `idle` while nobody uses the window.
@@ -31,6 +32,7 @@ pub fn Page(
     update: Option<String>,
     /// Move and dim the page, so that it doesn't burn in.
     oled: bool,
+    weather: Weather,
     forge: Forge,
     onopen: EventHandler<String>,
 ) -> Element {
@@ -43,10 +45,13 @@ pub fn Page(
         if oled {
             div { class: "oled" }
         }
-        div { class: "stage",
-            div { class: "rain" }
-            div { class: "rain far" }
+        div { class: "stage", "data-weather": weather.name(),
+            Sky { weather }
             Scene { dashboard, forge, onopen }
+            if weather == Weather::Fog {
+                div { class: "mist" }
+                div { class: "mist far" }
+            }
             div { class: "signs",
                 div {
                     Ticker { value: d.day.lines() }
@@ -89,6 +94,38 @@ pub fn Page(
         }
         if table() {
             Numbers { dashboard, forge, onclose: move |_| table.set(false) }
+        }
+    }
+}
+
+/// What is behind the city.
+#[component]
+fn Sky(weather: Weather) -> Element {
+    use Weather::*;
+    rsx! {
+        if matches!(weather, Clear | Fair) {
+            div { class: "stars" }
+            div { class: "stars far" }
+            div { class: "moon" }
+        }
+        if matches!(weather, Fair | Cloudy | Storm) {
+            div { class: "clouds" }
+        }
+        if matches!(weather, Cloudy | Storm) {
+            div { class: "clouds far" }
+        }
+        if weather == Storm {
+            div { class: "flash" }
+        }
+        if matches!(weather, Rain | Downpour | Storm) {
+            div { class: "rain" }
+        }
+        if matches!(weather, Drizzle | Rain | Downpour | Storm) {
+            div { class: "rain far" }
+        }
+        if weather == Snow {
+            div { class: "snow" }
+            div { class: "snow far" }
         }
     }
 }
@@ -375,7 +412,7 @@ mod tests {
     fn render_for(forge: Forge, dashboard: Dashboard, problem: Option<Problem>) -> String {
         #[component]
         fn Root(forge: Forge, dashboard: Dashboard, problem: Option<Problem>) -> Element {
-            rsx! { Page { dashboard, problem, host: None, update: Some("9.8.7".to_string()), oled: false, forge, onopen: |_| {} } }
+            rsx! { Page { dashboard, problem, host: None, update: Some("9.8.7".to_string()), oled: false, weather: Weather::default(), forge, onopen: |_| {} } }
         }
         let mut dom = VirtualDom::new_with_props(
             Root,
