@@ -78,9 +78,9 @@ forge = "github"
 
 The Mac app takes the same arguments, for example `open -n "Slop Meter.app" --args --github`.
 
-The app looks for a newer release on GitHub twice a day. When there is one, the menu and the window link to it; nothing is installed by itself.
+The app looks for a newer release on GitHub twice a day. When there is one, the menu and the window link to it; nothing is installed by itself. Check for Updates in the menu looks right away.
 
-Closing the window leaves the app in the menu bar. Its menu has Open, Sync Now, Start at Login, Protect OLED Screen, Use My Location for Weather and Quit.
+Closing the window leaves the app in the menu bar. Its menu has Open, Sync Now, Check for Updates, Start at Login, Protect OLED Screen, Use My Location for Weather and Quit.
 
 Protect OLED Screen lowers the risk of burn-in: the picture moves by a few pixels every two minutes, and dims after ten minutes without mouse or keyboard input in the window.
 

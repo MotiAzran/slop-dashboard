@@ -51,13 +51,26 @@ pub const NO_WINDOW: &str = if cfg!(windows) {
 
 pub const NO_TRAY: &str = "Slop Meter can't show its tray icon. On Linux it needs libayatana-appindicator (libayatana-appindicator on Arch, libayatana-appindicator3-1 on Debian and Ubuntu).";
 
-/// Shows a message in a dialog of its own, for when there is no window. Only call it on the main thread.
+/// Shows a problem in a dialog of its own, for when there is no window. Only call it on the main thread.
 pub fn alert(message: &str) {
     eprintln!("{message}");
+    dialog(message, true);
+}
+
+/// Like `alert`, when nothing is wrong.
+pub fn inform(message: &str) {
+    dialog(message, false);
+}
+
+fn dialog(message: &str, warning: bool) {
     #[cfg(any(target_os = "macos", windows))]
     {
         let dialog = rfd::MessageDialog::new()
-            .set_level(rfd::MessageLevel::Warning)
+            .set_level(if warning {
+                rfd::MessageLevel::Warning
+            } else {
+                rfd::MessageLevel::Info
+            })
             .set_title("Slop Meter")
             .set_description(message);
         // On Windows a dialog runs the thread's event loop, which must not happen inside an event handler.
@@ -72,7 +85,11 @@ pub fn alert(message: &str) {
         let dialog = gtk::MessageDialog::new(
             None::<&gtk::Window>,
             gtk::DialogFlags::empty(),
-            gtk::MessageType::Warning,
+            if warning {
+                gtk::MessageType::Warning
+            } else {
+                gtk::MessageType::Info
+            },
             gtk::ButtonsType::Ok,
             message,
         );

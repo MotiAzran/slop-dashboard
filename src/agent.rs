@@ -40,8 +40,7 @@ enum Msg {
     Progress(String),
     Menu(MenuId),
     Open(Option<Date>),
-    /// A newer version is out.
-    Update(String),
+    Update(update::Report),
     Weather(Report),
     Locate,
     Located(Result<Point, String>),
@@ -161,10 +160,12 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>, config: Config) -> Exit
         });
     }
 
+    let (check, checks) = channel();
     if mode != Mode::Mock {
         let proxy = proxy.clone();
         std::thread::spawn(move || {
-            update::watch(|version| proxy.send_event(Msg::Update(version)).is_ok())
+            let report = |report| drop(proxy.send_event(Msg::Update(report)));
+            update::watch(checks, update::latest, report)
         });
     }
 
@@ -256,7 +257,7 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>, config: Config) -> Exit
                 date = requested;
                 show = true;
             }
-            Event::UserEvent(Msg::Update(version)) => {
+            Event::UserEvent(Msg::Update(update::Report::Newer { version, asked })) => {
                 if let Some(tray) = &mut tray {
                     tray.offer_update(&version);
                 }
@@ -264,6 +265,19 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>, config: Config) -> Exit
                     let _ = child.send(window::update_line(&version).into());
                 }
                 newer = Some(version);
+                if asked {
+                    let _ = webbrowser::open(update::PAGE);
+                }
+            }
+            Event::UserEvent(Msg::Update(update::Report::UpToDate)) => {
+                platform::inform(concat!(
+                    "Slop Meter ",
+                    env!("CARGO_PKG_VERSION"),
+                    " is the latest version."
+                ));
+            }
+            Event::UserEvent(Msg::Update(update::Report::Failed)) => {
+                platform::alert("Slop Meter couldn't check for updates. Try again later.");
             }
             Event::UserEvent(Msg::Weather(Report::Weather(latest))) => {
                 weather = latest;
@@ -348,6 +362,7 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>, config: Config) -> Exit
                         }
                     }
                 }
+                CHECK => drop(check.send(())),
                 UPDATE => drop(webbrowser::open(update::PAGE)),
                 SYNC => refresh.retain(|r| r.send(()).is_ok()),
                 LOGIN => {
@@ -474,6 +489,7 @@ fn spawn_window(forge: Forge, proxy: &EventLoopProxy<Msg>) -> std::io::Result<Se
 
 const OPEN: &str = "open";
 const UPDATE: &str = "update";
+const CHECK: &str = "check";
 const SYNC: &str = "sync";
 const OLED: &str = "oled";
 const LOCATION: &str = "location";
@@ -518,6 +534,7 @@ impl Tray {
         let menu = Menu::with_items(&[
             &MenuItem::with_id(OPEN, "Open Slop Meter", true, None),
             &MenuItem::with_id(SYNC, "Sync Now", true, None),
+            &MenuItem::with_id(CHECK, "Check for Updates", true, None),
             &PredefinedMenuItem::separator(),
             &login,
             &oled,
