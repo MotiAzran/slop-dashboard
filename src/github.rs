@@ -14,13 +14,15 @@ const QUERY: &str = "query($search: String!, $cursor: String) { \
     files(first: 100) { nodes { path additions deletions } } } } } }";
 
 pub fn fetch_page(
+    group: Option<&str>,
     after: Timestamp,
     before: Timestamp,
     cursor: Option<&str>,
 ) -> Result<Page, Problem> {
     let query = format!("query={QUERY}");
     let search = format!(
-        "search=is:pr is:merged author:@me merged:{}..{}",
+        "search=is:pr is:merged {} merged:{}..{}",
+        whose(group),
         whole_seconds(after),
         whole_seconds(before)
     );
@@ -31,6 +33,15 @@ pub fn fetch_page(
         args.extend(["-f", cursor]);
     }
     parse_page(&run("gh", &args)?).map_err(|e| format!("GitHub: {e}").into())
+}
+
+/// `user:` also covers organizations.
+fn whose(group: Option<&str>) -> String {
+    match group {
+        None => "author:@me".into(),
+        Some(repo) if repo.contains('/') => format!("repo:{repo}"),
+        Some(owner) => format!("user:{owner}"),
+    }
 }
 
 fn whole_seconds(t: Timestamp) -> String {
@@ -114,6 +125,12 @@ mod tests {
         assert_eq!(page.mrs[0].name(), "hall#7");
         assert_eq!(page.mrs[0].repo_id, "R_3");
         assert_eq!((page.mrs[0].added, page.mrs[0].deleted), (15, 4));
+    }
+
+    #[test]
+    fn searches_for_the_user_an_owner_or_a_repository() {
+        let searches = [None, Some("town"), Some("town/hall")].map(whose);
+        assert_eq!(searches, ["author:@me", "user:town", "repo:town/hall"]);
     }
 
     #[test]

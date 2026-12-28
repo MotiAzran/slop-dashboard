@@ -223,6 +223,35 @@ fn read<'a, T: Deserialize<'a>>(body: &'a [u8]) -> Result<T, Problem> {
     serde_json::from_slice(body).map_err(|e| format!("unexpected response: {e}").into())
 }
 
+/// The time of day in the city.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Daytime {
+    Dawn,
+    Day,
+    Dusk,
+    Night,
+}
+
+impl Daytime {
+    pub fn at(hour: i8) -> Self {
+        match hour {
+            5..7 => Daytime::Dawn,
+            7..17 => Daytime::Day,
+            17..19 => Daytime::Dusk,
+            _ => Daytime::Night,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Daytime::Dawn => "dawn",
+            Daytime::Day => "day",
+            Daytime::Dusk => "dusk",
+            Daytime::Night => "night",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,5 +320,14 @@ mod tests {
         for weather in Weather::ALL {
             assert_eq!(Weather::from_name(weather.name()), Some(weather));
         }
+    }
+
+    #[test]
+    fn the_sky_follows_the_clock() {
+        let names = [0, 5, 7, 16, 17, 19, 23].map(|hour| Daytime::at(hour).name());
+        assert_eq!(
+            names,
+            ["night", "dawn", "day", "day", "dusk", "night", "night"]
+        );
     }
 }

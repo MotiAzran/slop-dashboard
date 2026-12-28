@@ -6,9 +6,11 @@ use serde::Deserialize;
 use crate::forge::{FileStat, Page, PageInfo, Problem, count, parse, run};
 use crate::stats::Mr;
 
-const QUERY: &str = "query($after: Time, $before: Time, $cursor: String) { currentUser { \
-    authoredMergeRequests(state: merged, mergedAfter: $after, mergedBefore: $before, first: 50, after: $cursor, sort: MERGED_AT_DESC) { \
-    pageInfo { hasNextPage endCursor } \
+const MINE: &str = "query($after: Time, $before: Time, $cursor: String) { currentUser { \
+    mergeRequests: authoredMergeRequests(state: merged, mergedAfter: $after, mergedBefore: $before, first: 50, after: $cursor, sort: MERGED_AT_DESC) ";
+const GROUP: &str = "query($group: ID!, $after: Time, $before: Time, $cursor: String) { group(fullPath: $group) { \
+    mergeRequests(state: merged, includeSubgroups: true, mergedAfter: $after, mergedBefore: $before, first: 50, after: $cursor, sort: MERGED_AT_DESC) ";
+const FIELDS: &str = "{ pageInfo { hasNextPage endCursor } \
     nodes { iid mergedAt sourceBranch targetBranch project { id fullPath } diffStats { path additions deletions } } } } }";
 
 /// `glab`'s default server, which `GITLAB_HOST` overrides.
@@ -24,30 +26,34 @@ pub fn host() -> Result<String, Problem> {
 
 pub fn fetch_page(
     host: &str,
+    group: Option<&str>,
     after: Timestamp,
     before: Timestamp,
     cursor: Option<&str>,
 ) -> Result<Page, Problem> {
-    let query = format!("query={QUERY}");
+    let start = if group.is_some() { GROUP } else { MINE };
+    let query = format!("query={start}{FIELDS}");
+    let variable = group.map(|g| format!("group={g}"));
     let (after, before) = (format!("after={after}"), format!("before={before}"));
     let cursor = cursor.map(|c| format!("cursor={c}"));
     let mut args = vec!["api", "graphql", "--hostname", host];
     args.extend(["-f", &query, "-f", &after, "-f", &before]);
-    if let Some(cursor) = &cursor {
-        args.extend(["-f", cursor]);
+    for variable in [&variable, &cursor].into_iter().flatten() {
+        args.extend(["-f", variable]);
     }
-    parse_page(&run("glab", &args)?)
+    parse_page(&run("glab", &args)?, group)
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Data {
-    current_user: Option<User>,
+    current_user: Option<Merges>,
+    group: Option<Merges>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct User {
-    authored_merge_requests: Connection,
+struct Merges {
+    merge_requests: Connection,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -72,12 +78,17 @@ struct Project {
     full_path: String,
 }
 
-fn parse_page(body: &[u8]) -> Result<Page, Problem> {
-    let user = parse::<Data>(body)
-        .map_err(|e| format!("GitLab: {e}"))?
-        .and_then(|d| d.current_user)
-        .ok_or(Problem::LoggedOut)?;
-    let Connection { page_info, nodes } = user.authored_merge_requests;
+fn parse_page(body: &[u8], group: Option<&str>) -> Result<Page, Problem> {
+    let data = parse::<Data>(body).map_err(|e| format!("GitLab: {e}"))?;
+    let merges = match group {
+        None => data
+            .and_then(|d| d.current_user)
+            .ok_or(Problem::LoggedOut)?,
+        Some(group) => data
+            .and_then(|d| d.group)
+            .ok_or_else(|| format!("GitLab shows you no group \"{group}\""))?,
+    };
+    let Connection { page_info, nodes } = merges.merge_requests;
     Ok(Page {
         mrs: nodes.into_iter().filter_map(to_mr).collect(),
         next: page_info.next(),
@@ -103,10 +114,10 @@ mod tests {
 
     #[test]
     fn reads_a_page() {
-        let body = br#"{"data":{"currentUser":{"authoredMergeRequests":{"pageInfo":{"hasNextPage":true,"endCursor":"abc"},"nodes":[
+        let body = br#"{"data":{"currentUser":{"mergeRequests":{"pageInfo":{"hasNextPage":true,"endCursor":"abc"},"nodes":[
             {"iid":"7","mergedAt":"2026-12-22T07:50:22Z","sourceBranch":"feat/x","targetBranch":"main",
             "project":{"id":"gid://gitlab/Project/3","fullPath":"town/hall"},"diffStats":[{"path":"src/a.rs","additions":10,"deletions":4},{"path":"Cargo.lock","additions":900,"deletions":800}]}]}}}}"#;
-        let page = parse_page(body).unwrap();
+        let page = parse_page(body, None).unwrap();
         assert_eq!(page.next.as_deref(), Some("abc"));
         assert_eq!(page.mrs[0].name(), "hall#7");
         assert_eq!(page.mrs[0].repo_id, "gid://gitlab/Project/3");
@@ -115,7 +126,12 @@ mod tests {
 
     #[test]
     fn a_missing_login_is_reported() {
-        let error = parse_page(br#"{"data":{"currentUser":null}}"#).unwrap_err();
+        let error = parse_page(br#"{"data":{"currentUser":null}}"#, None).unwrap_err();
         assert_eq!(error, Problem::LoggedOut);
+        let error = parse_page(br#"{"data":{"group":null}}"#, Some("mill")).unwrap_err();
+        assert_eq!(
+            error,
+            Problem::Other("GitLab shows you no group \"mill\"".into())
+        );
     }
 }

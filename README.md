@@ -97,9 +97,33 @@ To look at another day, pass its date. This also works while the app is running,
 slop-meter --date 2026-12-21
 ```
 
+## Experiments
+
+New ideas start out turned off. Turn on the ones you want at the end of `config.toml`, then quit the app and start it again:
+
+```toml
+[experiments]
+clickable_periods = true
+day_and_night = true
+achievements = true
+team = ["my-group"]
+company = ["my-group", "another-group"]
+```
+
+| | |
+|---|---|
+| `clickable_periods` | Click the week or month to see its whole city, and again to go back. |
+| `day_and_night` | The sky follows your clock: dawn from 5:00, day from 7:00, dusk from 17:00, night from 19:00. |
+| `achievements` | Daily and monthly goals, behind the trophy button. Reaching one sets off fireworks, and monthly goals unlock building skins for good. |
+| `team`, `company` | Switch the city to everyone's merges in these GitLab groups or GitHub owners. Subgroups like `group/subgroup` work too, and so do single repositories on GitHub. |
+
+The team and company cities count merges per repository. They never read who made them. Their data covers the last 40 days and is updated every half hour. The first time, it can take several minutes to arrive.
+
+To compare with and without, `slop-meter --mock` uses the same settings on made-up data and runs next to the real app.
+
 ## What counts
 
-- **MRs and PRs:** everything you authored that was merged, promotions included.
+- **MRs and PRs:** everything you authored that was merged, promotions included. The team and company cities count everyone's.
 - **Lines:** added plus deleted, without lockfiles, vendored, generated, snapshot and fixture files, or `env/*` and `build/*` promotions.
 - **Building heights** are on a logarithmic scale.
 - **Weeks** start on Sunday.
@@ -118,6 +142,7 @@ slop-meter --date 2026-12-21
 | `src/weather.rs`, `src/location.rs` | the weather, and where to take it from |
 | `src/setup.rs` | what to do when the tool is missing or not logged in |
 | `src/sync.rs` | when to fetch |
+| `src/goals.rs` | achievements and skins |
 | `src/stats.rs` | days, weeks and months |
 | `src/city.rs`, `src/ui.rs`, `src/style.css`, `src/idle.js` | the page |
 | `src/agent.rs`, `src/window.rs` | the two processes |

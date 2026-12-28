@@ -66,6 +66,14 @@ impl Forge {
         }
     }
 
+    /// The article before `noun`.
+    pub fn article(self) -> &'static str {
+        match self {
+            Forge::GitLab => "an",
+            Forge::GitHub => "a",
+        }
+    }
+
     /// Each forge has its own history, and its own running copy of the app.
     pub fn dir(self, base: &Path) -> PathBuf {
         match self {
@@ -89,6 +97,14 @@ impl Forge {
         }
     }
 
+    /// The same for the merges of whole groups, which are many more.
+    pub fn group_window(self) -> SignedDuration {
+        match self {
+            Forge::GitLab => SignedDuration::from_hours(5 * 24),
+            Forge::GitHub => SignedDuration::from_hours(24),
+        }
+    }
+
     pub fn host(self) -> Result<String, Problem> {
         match self {
             Forge::GitLab => gitlab::host(),
@@ -96,16 +112,18 @@ impl Forge {
         }
     }
 
+    /// Merges by anyone in `group`, or the user's own everywhere.
     pub fn fetch_page(
         self,
         host: &str,
+        group: Option<&str>,
         after: Timestamp,
         before: Timestamp,
         cursor: Option<&str>,
     ) -> Result<Page, Problem> {
         match self {
-            Forge::GitLab => gitlab::fetch_page(host, after, before, cursor),
-            Forge::GitHub => github::fetch_page(after, before, cursor),
+            Forge::GitLab => gitlab::fetch_page(host, group, after, before, cursor),
+            Forge::GitHub => github::fetch_page(group, after, before, cursor),
         }
     }
 }

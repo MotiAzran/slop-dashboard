@@ -24,6 +24,9 @@ pub struct Store {
     /// The server the history came from.
     #[serde(default)]
     pub host: Option<String>,
+    /// The groups that the history is of. Empty for the user's own merges.
+    #[serde(default)]
+    pub groups: Vec<String>,
     /// Why the last sync failed, if it did.
     pub problem: Option<Problem>,
 }
@@ -45,15 +48,22 @@ impl Store {
         std::fs::rename(tmp, path)
     }
 
-    /// Starts over if the history came from another server.
-    pub fn set_host(&mut self, host: &str) {
-        if self.host.as_deref().is_some_and(|h| h != host) {
+    /// Starts over if the history came from another server or other groups.
+    pub fn set_source(&mut self, host: &str, groups: &[String]) {
+        if self.host.as_deref().is_some_and(|h| h != host) || self.groups != groups {
             *self = Store {
                 rules: RULES,
                 ..Default::default()
             };
         }
         self.host = Some(host.into());
+        self.groups = groups.into();
+    }
+
+    /// Drops merges from before `time`.
+    pub fn forget_before(&mut self, time: i64) {
+        self.mrs.retain(|m| m.merged_at >= time);
+        self.covered_from = self.covered_from.map(|c| c.max(time));
     }
 
     /// Adds merges. Older ones follow a repository that has a new path.
@@ -93,12 +103,15 @@ mod tests {
     }
 
     #[test]
-    fn another_server_starts_a_new_history() {
+    fn another_source_starts_a_new_history() {
         let mut store = Store::default();
         store.merge(vec![mr(1, 10, 1)]);
-        store.set_host("a.example");
+        store.set_source("a.example", &[]);
         assert_eq!(store.mrs.len(), 1);
-        store.set_host("b.example");
+        store.set_source("b.example", &[]);
+        assert!(store.mrs.is_empty());
+        store.merge(vec![mr(1, 10, 1)]);
+        store.set_source("b.example", &["mill".into()]);
         assert!(store.mrs.is_empty());
     }
 

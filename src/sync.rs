@@ -10,6 +10,7 @@ use crate::forge::{Forge, Page, Problem};
 use crate::store::Store;
 
 const INTERVAL_SECS: i64 = 10 * 60;
+const GROUP_INTERVAL_SECS: i64 = 30 * 60;
 const JITTER_SECS: i64 = 60;
 /// How often to look again while the user has to install something or log in.
 const SETUP_SECS: i64 = 60;
@@ -19,6 +20,8 @@ const OVERLAP: SignedDuration = SignedDuration::from_hours(24);
 const MOVES: SignedDuration = SignedDuration::from_hours(31 * 24);
 const MOVES_SECS: i64 = 24 * 60 * 60;
 const HISTORY: SignedDuration = SignedDuration::from_hours(400 * 24);
+/// Enough for the longest month and the week that it started in.
+const GROUP_HISTORY: SignedDuration = SignedDuration::from_hours(40 * 24);
 /// Pause between the pages of one sync.
 const PAGE_PAUSE: Duration = Duration::from_secs(3);
 /// Pause between history windows.
@@ -28,8 +31,63 @@ const TICK: Duration = Duration::from_secs(20);
 
 type Fetch<'a> = dyn Fn(Timestamp, Timestamp, Option<&str>) -> Result<Page, Problem> + 'a;
 
+/// What to fetch, and how often.
+pub struct Plan {
+    forge: Forge,
+    /// Whose merges. Empty for the user's own.
+    groups: Vec<String>,
+    /// How much to ask for at once.
+    window: SignedDuration,
+    history: SignedDuration,
+    interval_secs: i64,
+}
+
+impl Plan {
+    pub fn mine(forge: Forge) -> Self {
+        Plan {
+            forge,
+            groups: Vec::new(),
+            window: forge.window(),
+            history: HISTORY,
+            interval_secs: INTERVAL_SECS,
+        }
+    }
+
+    /// Everyone's merges in `groups`.
+    pub fn groups(forge: Forge, groups: Vec<String>) -> Self {
+        Plan {
+            forge,
+            groups,
+            window: forge.group_window(),
+            history: GROUP_HISTORY,
+            interval_secs: GROUP_INTERVAL_SECS,
+        }
+    }
+}
+
+/// Goes through the pages of one group after the other. The cursor is the group's index and its own cursor.
+fn group_page(
+    groups: &[String],
+    cursor: Option<&str>,
+    fetch: impl Fn(Option<&str>, Option<&str>) -> Result<Page, Problem>,
+) -> Result<Page, Problem> {
+    if groups.is_empty() {
+        return fetch(None, cursor);
+    }
+    let (index, cursor) = cursor.and_then(|c| c.split_once(' ')).unwrap_or(("0", ""));
+    let index: usize = index.parse().unwrap_or(0);
+    let cursor = Some(cursor).filter(|c| !c.is_empty());
+    let mut page = fetch(groups.get(index).map(String::as_str), cursor)?;
+    page.next = match page.next {
+        Some(next) => Some(format!("{index} {next}")),
+        None => (index + 1 < groups.len()).then(|| format!("{} ", index + 1)),
+    };
+    Ok(page)
+}
+
 /// Runs until `refresh` disconnects. A message on it asks for a sync now.
-pub fn run(forge: Forge, path: PathBuf, refresh: Receiver<()>, publish: impl Fn(&Store)) {
+pub fn run(plan: Plan, path: PathBuf, refresh: Receiver<()>, publish: impl Fn(&Store)) {
+    let forge = plan.forge;
     let mut store = Store::load(&path);
     publish(&store);
     let mut failures = 0;
@@ -45,16 +103,24 @@ pub fn run(forge: Forge, path: PathBuf, refresh: Receiver<()>, publish: impl Fn(
             };
             let pause = || std::thread::sleep(PAGE_PAUSE);
             let result = forge.host().and_then(|host| {
-                store.set_host(&host);
+                store.set_source(&host, &plan.groups);
                 let fetch = |after: Timestamp, before: Timestamp, cursor: Option<&str>| {
-                    forge.fetch_page(&host, after, before, cursor)
+                    group_page(&plan.groups, cursor, |group, cursor| {
+                        forge.fetch_page(&host, group, after, before, cursor)
+                    })
                 };
-                step(&mut store, now, forge.window(), &fetch, &pause, &save)
+                step(&mut store, now, &plan, &fetch, &pause, &save)
             });
             failures = if result.is_ok() { 0 } else { failures + 1 };
             store.problem = result.as_ref().err().cloned();
             save(&store);
-            due = Timestamp::now().as_second() + delay(&result, failures, now.subsec_nanosecond());
+            due = Timestamp::now().as_second()
+                + delay(
+                    &result,
+                    plan.interval_secs,
+                    failures,
+                    now.subsec_nanosecond(),
+                );
         }
         match refresh.recv_timeout(TICK) {
             Ok(()) => due = 0,
@@ -64,10 +130,10 @@ pub fn run(forge: Forge, path: PathBuf, refresh: Receiver<()>, publish: impl Fn(
     }
 }
 
-fn delay(result: &Result<Step, Problem>, failures: u32, seed: i32) -> i64 {
+fn delay(result: &Result<Step, Problem>, interval_secs: i64, failures: u32, seed: i32) -> i64 {
     match result {
         Ok(Step::MoreHistory) => BACKFILL_SECS,
-        Ok(Step::UpToDate) => INTERVAL_SECS + i64::from(seed.unsigned_abs()) % JITTER_SECS,
+        Ok(Step::UpToDate) => interval_secs + i64::from(seed.unsigned_abs()) % JITTER_SECS,
         // Soon after the user fixes it, the city should fill up.
         Err(Problem::NoCli | Problem::LoggedOut) => SETUP_SECS,
         Err(Problem::Other(_)) => (60 << failures.saturating_sub(1).min(6)).min(MAX_BACKOFF_SECS),
@@ -84,17 +150,21 @@ enum Step {
 fn step(
     store: &mut Store,
     now: Timestamp,
-    window: SignedDuration,
+    plan: &Plan,
     fetch: &Fetch,
     pause: &dyn Fn(),
     save: &dyn Fn(&Store),
 ) -> Result<Step, Problem> {
     let now_s = now.as_second();
+    let window = plan.window;
+    let oldest = now - plan.history;
     let fresh = store
         .synced_to
-        .is_some_and(|s| now_s - s < INTERVAL_SECS / 2);
+        .is_some_and(|s| now_s - s < plan.interval_secs / 2);
     if !fresh || store.covered_from.is_none() {
-        let check_moves = store.moves_checked.is_none_or(|c| now_s - c >= MOVES_SECS);
+        // Reading a month of whole groups again would be too much.
+        let check_moves =
+            plan.groups.is_empty() && store.moves_checked.is_none_or(|c| now_s - c >= MOVES_SECS);
         let from = match store.synced_to {
             Some(s) => {
                 let from = Timestamp::from_second(s).map_err(|e| e.to_string())? - OVERLAP;
@@ -106,23 +176,27 @@ fn step(
             }
             None => now - window,
         };
-        fetch_range(store, from, now, fetch, pause, save)?;
+        let mut start = from;
+        while !check_moves && now.duration_since(start) > window {
+            fetch_range(store, start, start + window, fetch, pause, save)?;
+            start += window;
+            pause();
+        }
+        fetch_range(store, start, now, fetch, pause, save)?;
         store.synced_to = Some(now_s);
         if check_moves {
             store.moves_checked = Some(now_s);
         }
         store.covered_from.get_or_insert(from.as_second());
-    } else if let Some(covered) = store
-        .covered_from
-        .filter(|c| *c > (now - HISTORY).as_second())
-    {
+    } else if let Some(covered) = store.covered_from.filter(|c| *c > oldest.as_second()) {
         let to = Timestamp::from_second(covered).map_err(|e| e.to_string())?;
         fetch_range(store, to - window, to, fetch, pause, &|_| {})?;
         store.covered_from = Some((to - window).as_second());
     }
-    let done = store
-        .covered_from
-        .is_some_and(|c| c <= (now - HISTORY).as_second());
+    if !plan.groups.is_empty() {
+        store.forget_before(oldest.as_second());
+    }
+    let done = store.covered_from.is_some_and(|c| c <= oldest.as_second());
     Ok(if done {
         Step::UpToDate
     } else {
@@ -159,6 +233,10 @@ mod tests {
 
     const WINDOW: SignedDuration = SignedDuration::from_hours(30 * 24);
 
+    fn plan() -> Plan {
+        Plan::mine(Forge::GitLab)
+    }
+
     fn now() -> Timestamp {
         "2026-12-22T08:44:00Z".parse().unwrap()
     }
@@ -184,9 +262,9 @@ mod tests {
                 next: None,
             })
         };
-        while step(&mut store, now(), WINDOW, &fetch, &|| {}, &|_| {}).unwrap() == Step::MoreHistory
-        {
-        }
+        while step(&mut store, now(), &plan(), &fetch, &|| {}, &|_| {}).unwrap()
+            == Step::MoreHistory
+        {}
         let calls = calls.into_inner();
         assert_eq!(calls[0], (now() - WINDOW, now()));
         assert!(
@@ -210,7 +288,7 @@ mod tests {
         let hour = SignedDuration::from_hours(1);
         for hours in [0, 1, 24, 25] {
             let now = now() + hour * hours;
-            step(&mut store, now, WINDOW, &fetch, &|| {}, &|_| {}).unwrap();
+            step(&mut store, now, &plan(), &fetch, &|| {}, &|_| {}).unwrap();
         }
         assert_eq!(
             calls.into_inner(),
@@ -229,15 +307,64 @@ mod tests {
             }),
             Some(_) => Err(Problem::Other("boom".into())),
         };
-        assert!(step(&mut store, now(), WINDOW, &fetch, &|| {}, &|_| {}).is_err());
+        assert!(step(&mut store, now(), &plan(), &fetch, &|| {}, &|_| {}).is_err());
         assert_eq!(store.synced_to, Some(0));
         assert_eq!(store.mrs.len(), 1);
     }
 
     #[test]
+    fn groups_are_read_one_after_the_other() {
+        let groups = ["a", "b"].map(String::from);
+        let mut seen = Vec::new();
+        let mut cursor = None;
+        loop {
+            let page = group_page(&groups, cursor.as_deref(), |group, inner| {
+                Ok(Page {
+                    mrs: vec![],
+                    next: (group == Some("a") && inner.is_none()).then(|| "x y".into()),
+                })
+            });
+            seen.push(cursor);
+            cursor = page.unwrap().next;
+            if cursor.is_none() {
+                break;
+            }
+        }
+        let seen: Vec<_> = seen.iter().map(Option::as_deref).collect();
+        assert_eq!(seen, [None, Some("0 x y"), Some("1 ")]);
+    }
+
+    #[test]
+    fn groups_keep_forty_days_and_catch_up_in_windows() {
+        let plan = Plan::groups(Forge::GitLab, vec!["a".into()]);
+        let mut store = Store::default();
+        store.merge(vec![mr(1)]);
+        let calls = RefCell::new(Vec::new());
+        let fetch = |from: Timestamp, to: Timestamp, _: Option<&str>| {
+            calls.borrow_mut().push(to.duration_since(from));
+            Ok(Page {
+                mrs: vec![],
+                next: None,
+            })
+        };
+        while step(&mut store, now(), &plan, &fetch, &|| {}, &|_| {}).unwrap() == Step::MoreHistory
+        {
+        }
+        assert_eq!(calls.take(), [plan.window; 8]);
+        assert!(store.mrs.is_empty());
+        let later = now() + plan.window;
+        step(&mut store, later, &plan, &fetch, &|| {}, &|_| {}).unwrap();
+        assert_eq!(calls.take(), [plan.window, OVERLAP]);
+        assert_eq!(
+            store.covered_from,
+            Some((later - GROUP_HISTORY).as_second())
+        );
+    }
+
+    #[test]
     fn errors_back_off_up_to_an_hour() {
-        let secs = |n| delay(&Err(Problem::Other(String::new())), n, 0);
+        let secs = |n| delay(&Err(Problem::Other(String::new())), 600, n, 0);
         assert_eq!([secs(1), secs(2), secs(3), secs(9)], [60, 120, 240, 3600]);
-        assert_eq!(delay(&Err(Problem::LoggedOut), 9, 0), SETUP_SECS);
+        assert_eq!(delay(&Err(Problem::LoggedOut), 600, 9, 0), SETUP_SECS);
     }
 }

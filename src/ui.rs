@@ -4,12 +4,13 @@ use std::time::Duration;
 
 use dioxus::prelude::*;
 
-use crate::city::{COLORS, Car, City, H, Tower, W};
+use crate::city::{COLORS, Car, City, H, Look, Tower, W};
 use crate::forge::{Forge, Problem};
+use crate::goals::{Goal, Goals, Skin};
 use crate::setup::{Guide, Step};
-use crate::stats::{Dashboard, Groups, Row, Summary, full};
+use crate::stats::{Dashboard, Groups, Mr, Period, Row, Summary, full};
 use crate::update;
-use crate::weather::Weather;
+use crate::weather::{Daytime, Weather};
 
 pub const CSS: &str = include_str!("style.css");
 /// Gives the document the class `idle` while nobody uses the window.
@@ -20,6 +21,53 @@ struct Tip {
     x: f64,
     y: f64,
     text: String,
+}
+
+/// Where each firework bursts, in percent of the stage, its color, and its delay in seconds.
+const BURSTS: [(u8, u8, &str, f32); 10] = [
+    (84, 30, "#ff6f8f", 0.0),
+    (24, 34, "#ffd894", 0.5),
+    (92, 18, "#6fb1ff", 1.0),
+    (36, 20, "#7be0b4", 1.6),
+    (76, 16, "#ffd894", 2.1),
+    (14, 22, "#ff8fc0", 2.6),
+    (88, 38, "#7be0b4", 3.1),
+    (44, 30, "#6fb1ff", 0.9),
+    (80, 24, "#ff8fc0", 1.4),
+    (30, 14, "#ff6f8f", 2.4),
+];
+
+/// Whose merges to show.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Scope {
+    #[default]
+    Mine,
+    Team,
+    Company,
+}
+
+impl Scope {
+    fn name(self) -> &'static str {
+        match self {
+            Scope::Mine => "Mine",
+            Scope::Team => "Team",
+            Scope::Company => "Company",
+        }
+    }
+}
+
+/// What the experiments add. The default has none of them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Extras {
+    pub clickable_periods: bool,
+    pub daytime: Option<Daytime>,
+    /// The ones to choose from. Empty without a choice.
+    pub scopes: Vec<Scope>,
+    pub scope: Scope,
+    pub goals: Option<Goals>,
+    pub skin: Skin,
+    /// Goals that were just reached.
+    pub party: Vec<&'static str>,
 }
 
 /// `onopen` gets the path of the repository or merge that was clicked.
@@ -34,10 +82,18 @@ pub fn Page(
     oled: bool,
     weather: Weather,
     forge: Forge,
+    #[props(default)] extras: Extras,
     onopen: EventHandler<String>,
+    #[props(default)] onscope: EventHandler<Scope>,
+    #[props(default)] onskin: EventHandler<Skin>,
 ) -> Element {
     let mut table = use_signal(|| false);
+    let mut goals_open = use_signal(|| false);
+    let mut period = use_signal(Period::default);
     let d = dashboard.read();
+    let shown = d.summary(period());
+    let when = d.names.when(period());
+    let mut toggle = move |p| period.set(if period() == p { Period::Day } else { p });
     let guide = problem
         .as_ref()
         .and_then(|p| Guide::new(p, forge, host.as_deref()));
@@ -46,21 +102,43 @@ pub fn Page(
             div { class: "oled" }
         }
         div { class: "stage", "data-weather": weather.name(),
-            Sky { weather }
-            Scene { dashboard, forge, onopen }
+            "data-daytime": extras.daytime.map(Daytime::name),
+            "data-skin": (extras.skin != Skin::Plain).then(|| extras.skin.name()),
+            Sky { weather, daytime: extras.daytime.unwrap_or(Daytime::Night) }
+            if !extras.party.is_empty() {
+                for (i , (x , y , color , delay)) in BURSTS.iter().enumerate() {
+                    div { key: "{i}", class: "burst", style: "left:{x}%;top:{y}%;color:{color};animation-delay:{delay}s" }
+                }
+            }
+            Scene { dashboard, period, daylight: extras.daytime == Some(Daytime::Day), crowd: extras.scope != Scope::Mine, forge, onopen }
             if weather == Weather::Fog {
                 div { class: "mist" }
                 div { class: "mist far" }
             }
             div { class: "signs",
                 div {
-                    Ticker { value: d.day.lines() }
-                    p { if d.day.lines() == 1 { "line" } else { "lines" } " of slop {d.names.when}" }
+                    Ticker { value: shown.lines() }
+                    p { if shown.lines() == 1 { "line" } else { "lines" } " of slop {when}" }
                 }
-                h1 { "Slop city" }
+                hgroup {
+                    h1 { "Slop city" }
+                    if !extras.scopes.is_empty() {
+                        nav {
+                            for scope in extras.scopes.iter().copied() {
+                                button { key: "{scope.name()}", "aria-pressed": pressed(scope == extras.scope), onclick: move |_| onscope.call(scope), {scope.name()} }
+                            }
+                        }
+                    }
+                    if period() != Period::Day {
+                        button { class: "back", onclick: move |_| period.set(Period::Day), {back(&d.names.day)} }
+                    }
+                    if !extras.party.is_empty() {
+                        p { class: "party", role: "status", {announce(&extras.party)} }
+                    }
+                }
                 div {
-                    Ticker { value: d.day.mrs as u64 }
-                    p { "{merged(forge, d.day.mrs)} {d.names.when}" }
+                    Ticker { value: shown.mrs as u64 }
+                    p { "{merged(forge, shown.mrs)} {when}" }
                 }
             }
             if let Some(guide) = guide {
@@ -69,7 +147,7 @@ pub fn Page(
         }
         main {
             div { class: "legend",
-                for (name , color) in d.groups.0.iter().zip(COLORS) {
+                for (name , color) in d.groups.names.iter().zip(COLORS) {
                     span { i { style: "background:{color}" } "{name}" }
                 }
                 if let Some(Problem::Other(message)) = problem {
@@ -77,13 +155,22 @@ pub fn Page(
                 }
             }
             div { class: "cards",
-                Card { title: d.names.week.clone(), now: d.week.clone(), groups: d.groups.clone(), forge }
-                Card { title: d.names.month.clone(), now: d.month.clone(), groups: d.groups.clone(), forge }
+                Card { title: d.names.week.clone(), now: d.week.clone(), groups: d.groups.clone(), forge,
+                    pressed: extras.clickable_periods.then(|| period() == Period::Week), onclick: move |_| toggle(Period::Week) }
+                Card { title: d.names.month.clone(), now: d.month.clone(), groups: d.groups.clone(), forge,
+                    pressed: extras.clickable_periods.then(|| period() == Period::Month), onclick: move |_| toggle(Period::Month) }
             }
         }
         footer {
             if let Some(version) = update {
                 a { href: update::PAGE, "Get Slop Meter {version}" }
+            }
+            if extras.goals.is_some() {
+                button { "aria-label": "Goals", onclick: move |_| goals_open.set(true),
+                    svg { view_box: "0 0 18 18",
+                        path { d: "M5.5 2.5h7v5a3.5 3.5 0 0 1-7 0zM5.5 4h-3c0 2.6 1 4 3.2 4.2M12.5 4h3c0 2.6-1 4-3.2 4.2M9 11v3.5M5.8 15.5h6.4" }
+                    }
+                }
             }
             button { "aria-label": "Table", onclick: move |_| table.set(true),
                 svg { view_box: "0 0 18 18",
@@ -95,15 +182,38 @@ pub fn Page(
         if table() {
             Numbers { dashboard, forge, onclose: move |_| table.set(false) }
         }
+        if let Some(goals) = extras.goals.filter(|_| goals_open()) {
+            GoalList { goals, skin: extras.skin, onskin, onclose: move |_| goals_open.set(false) }
+        }
     }
+}
+
+fn pressed(on: bool) -> &'static str {
+    if on { "true" } else { "false" }
+}
+
+fn announce(goals: &[&str]) -> String {
+    match goals {
+        [_, _, _, ..] => format!("{} goals reached", goals.len()),
+        _ => goals.join(", "),
+    }
+}
+
+fn back(day: &str) -> String {
+    let day = if day == "Today" { "today" } else { day };
+    format!("Back to {day}")
 }
 
 /// What is behind the city.
 #[component]
-fn Sky(weather: Weather) -> Element {
+fn Sky(weather: Weather, daytime: Daytime) -> Element {
     use Weather::*;
+    let night = daytime == Daytime::Night;
     rsx! {
-        if matches!(weather, Clear | Fair) {
+        if matches!(weather, Clear | Fair) && !night {
+            div { class: "sun" }
+        }
+        if matches!(weather, Clear | Fair) && night {
             div { class: "stars" }
             div { class: "stars far" }
             div { class: "moon" }
@@ -177,29 +287,89 @@ fn Ticker(value: ReadSignal<u64>) -> Element {
     rsx! { b { {full(shown())} } }
 }
 
+/// A lit window of the tower.
+struct Lit {
+    key: String,
+    group: usize,
+    tip: String,
+    /// The path of its merge, if it stands for a single one.
+    path: Option<String>,
+}
+
+/// One window for each merge, or for several when there are too many to draw.
+fn lit_windows(mrs: &[Mr], groups: &Groups, forge: Forge) -> Vec<Lit> {
+    const MOST: usize = 600;
+    if mrs.len() <= MOST {
+        let single = |mr: &Mr| Lit {
+            key: format!("{}!{}", mr.repo, mr.iid),
+            group: groups.of(&mr.repo),
+            tip: mr.name(),
+            path: Some(forge.mr_path(&mr.repo, mr.iid)),
+        };
+        return mrs.iter().map(single).collect();
+    }
+    let each = mrs.len().div_ceil(MOST);
+    let mut counts = [0; 4];
+    for mr in mrs {
+        counts[groups.of(&mr.repo)] += 1;
+    }
+    let mut out = Vec::new();
+    for (group, count) in counts.into_iter().enumerate() {
+        for start in (0..count).step_by(each) {
+            let n = each.min(count - start);
+            let plural = if n == 1 { "" } else { "s" };
+            out.push(Lit {
+                key: format!("{group} {start}"),
+                group,
+                tip: format!("{n} {}{plural} in {}", forge.noun(), groups.names[group]),
+                path: None,
+            });
+        }
+    }
+    out
+}
+
+/// `crowd` means that it shows the merges of more than one person.
 #[component]
-fn Scene(dashboard: ReadSignal<Dashboard>, forge: Forge, onopen: EventHandler<String>) -> Element {
+fn Scene(
+    dashboard: ReadSignal<Dashboard>,
+    period: ReadSignal<Period>,
+    daylight: ReadSignal<bool>,
+    crowd: ReadSignal<bool>,
+    forge: Forge,
+    onopen: EventHandler<String>,
+) -> Element {
     let mut tip = use_signal(|| None::<Tip>);
-    let city = use_memo(move || City::new(&dashboard.read().day));
-    let tower = use_memo(move || Tower::new(dashboard.read().day.mrs));
-    let (city, tower) = (city.read(), tower.read());
+    let city = use_memo(move || {
+        let d = dashboard.read();
+        let look = Look {
+            crowded: crowd() || period() != Period::Day,
+            mixed: d.is_one_group(),
+            daylight: daylight(),
+        };
+        City::new(d.summary(period()), look)
+    });
+    let city = city.read();
     let d = dashboard.read();
+    let lit = lit_windows(d.mrs(period()), &d.groups, forge);
+    let tower = Tower::new(lit.len());
+    let when = d.names.when(period());
     let (left, top, width, bottom) = (Tower::X, Tower::TOP, Tower::WIDTH, Tower::BOTTOM);
     rsx! {
         div { class: "scene",
             svg { view_box: "0 0 {W} {H}", "aria-hidden": "true",
-                polygon { points: "{city.ground}", fill: "#0d1122" }
+                polygon { class: "ground", points: "{city.ground}", fill: "#0d1122" }
                 for (i , lot) in city.lots.iter().enumerate() {
-                    polygon { key: "{i}", points: "{lot}", fill: "#12172d" }
+                    polygon { key: "{i}", class: "lot", points: "{lot}", fill: "#12172d" }
                 }
             }
             for (i , car) in city.cars.iter().enumerate() {
                 div { key: "{i}", class: if i % 4 < 2 { "car" } else { "car away" }, style: car_style(car) }
             }
-            svg { view_box: "0 0 {W} {H}", role: "img", "aria-label": "Repositories and {merged(forge, 0)} {d.names.when}.",
+            svg { view_box: "0 0 {W} {H}", role: "img", "aria-label": "Repositories and {merged(forge, 0)} {when}.",
                 onmouseleave: move |_| tip.set(None),
                 for b in city.buildings.iter() {
-                    g { key: "{b.stat.repo}", class: "building",
+                    g { key: "{b.stat.repo}", class: "building", style: "--color:{COLORS[b.stat.group]}",
                         onmouseenter: {
                             let unnamed = b.label.is_none();
                             let next = unnamed.then(|| Tip { x: b.x, y: b.roof_y, text: b.stat.name().into() });
@@ -211,7 +381,7 @@ fn Scene(dashboard: ReadSignal<Dashboard>, forge: Forge, onopen: EventHandler<St
                             move |_| onopen.call(path.clone())
                         },
                         for (n , (fill , points)) in b.faces.iter().enumerate() {
-                            polygon { key: "{n}", class: if n == 2 { "roof" }, style: "--fill:{fill}", points: "{points}", fill: "{fill}" }
+                            polygon { key: "{n}", class: if n == 2 { "roof" } else { "wall" }, style: "--fill:{fill}", points: "{points}", fill: "{fill}" }
                         }
                         path { d: "{b.dark_left.1}", fill: "{b.dark_left.0}" }
                         path { d: "{b.dark_right.1}", fill: "{b.dark_right.0}" }
@@ -223,29 +393,29 @@ fn Scene(dashboard: ReadSignal<Dashboard>, forge: Forge, onopen: EventHandler<St
                         text { key: "{b.stat.repo}", class: "name", x: "{b.x:.1}", y: "{y:.1}", {b.stat.name()} }
                     }
                 }
-                ellipse { cx: "{left + width / 2.0}", cy: "{bottom}", rx: "210", ry: "24", fill: "#0d1122" }
-                rect { x: "{left + width / 2.0 - 3.0}", y: "{top - 92.0}", width: "6", height: "36", rx: "2", fill: "#39427a" }
-                rect { x: "{left + 74.0}", y: "{top - 58.0}", width: "{width - 148.0}", height: "70", rx: "6", fill: "#1c2347" }
-                rect { x: "{left + 34.0}", y: "{top - 26.0}", width: "{width - 68.0}", height: "40", rx: "6", fill: "#232b56" }
-                path { d: "M{left},{bottom}V{top + 8.0}q0,-8 8,-8h{width - 16.0}q8,0 8,8V{bottom}z", fill: "#2a3366" }
-                path { d: "M{left + width - 14.0},{bottom}V{top}h6q8,0 8,8V{bottom}z", fill: "#202850" }
+                ellipse { cx: "{left + width / 2.0}", cy: "{bottom}", rx: "210", ry: "24", class: "ground", fill: "#0d1122" }
+                rect { x: "{left + width / 2.0 - 3.0}", y: "{top - 92.0}", width: "6", height: "36", rx: "2", class: "top3", fill: "#39427a" }
+                rect { x: "{left + 74.0}", y: "{top - 58.0}", width: "{width - 148.0}", height: "70", rx: "6", class: "top2", fill: "#1c2347" }
+                rect { x: "{left + 34.0}", y: "{top - 26.0}", width: "{width - 68.0}", height: "40", rx: "6", class: "top1", fill: "#232b56" }
+                path { d: "M{left},{bottom}V{top + 8.0}q0,-8 8,-8h{width - 16.0}q8,0 8,8V{bottom}z", class: "front", fill: "#2a3366" }
+                path { d: "M{left + width - 14.0},{bottom}V{top}h6q8,0 8,8V{bottom}z", class: "side", fill: "#202850" }
                 path { d: "M{left + width / 2.0 - 20.0},{bottom}v-10a20,20 0 0 1 40,0v10z", fill: "#ffd894" }
                 for (i , c) in tower.cells.iter().enumerate() {
-                    rect { key: "{i}", x: "{c.x:.1}", y: "{c.y:.1}", width: "{c.w:.1}", height: "{c.h:.1}", rx: "3", fill: "#1a214a" }
+                    rect { key: "{i}", x: "{c.x:.1}", y: "{c.y:.1}", width: "{c.w:.1}", height: "{c.h:.1}", rx: "3", class: "empty", fill: "#1a214a" }
                 }
-                for (c , mr) in tower.cells.iter().zip(&d.day_mrs) {
-                    g { key: "{mr.repo}!{mr.iid}", class: "lit",
+                for (c , w) in tower.cells.iter().zip(&lit) {
+                    g { key: "{w.key}", class: if w.path.is_some() { "lit" } else { "lit many" },
                         onmouseenter: {
-                            let next = Tip { x: c.x + c.w / 2.0, y: c.y, text: mr.name() };
+                            let next = Tip { x: c.x + c.w / 2.0, y: c.y, text: w.tip.clone() };
                             move |_| tip.set(Some(next.clone()))
                         },
                         onmouseleave: move |_| tip.set(None),
                         onclick: {
-                            let path = forge.mr_path(&mr.repo, mr.iid);
-                            move |_| onopen.call(path.clone())
+                            let path = w.path.clone();
+                            move |_| if let Some(path) = &path { onopen.call(path.clone()) }
                         },
-                        rect { x: "{c.x - 3.0:.1}", y: "{c.y - 3.0:.1}", width: "{c.w + 6.0:.1}", height: "{c.h + 6.0:.1}", rx: "5", fill: COLORS[d.groups.of(&mr.repo)], opacity: "0.22" }
-                        rect { class: "pane", style: "--fill:{COLORS[d.groups.of(&mr.repo)]}", x: "{c.x:.1}", y: "{c.y:.1}", width: "{c.w:.1}", height: "{c.h:.1}", rx: "3", fill: COLORS[d.groups.of(&mr.repo)] }
+                        rect { x: "{c.x - 3.0:.1}", y: "{c.y - 3.0:.1}", width: "{c.w + 6.0:.1}", height: "{c.h + 6.0:.1}", rx: "5", fill: COLORS[w.group], opacity: "0.22" }
+                        rect { class: "pane", style: "--fill:{COLORS[w.group]}", x: "{c.x:.1}", y: "{c.y:.1}", width: "{c.w:.1}", height: "{c.h:.1}", rx: "3", fill: COLORS[w.group] }
                         rect { x: "{c.x + 2.0:.1}", y: "{c.y + 2.0:.1}", width: "{(c.w - 4.0).max(0.0):.1}", height: "{c.h * 0.3:.1}", rx: "2", fill: "#fff", opacity: "0.25" }
                     }
                 }
@@ -275,9 +445,16 @@ fn car_style(car: &Car) -> String {
     )
 }
 
-/// Each bar splits its number by group.
+/// Each bar splits its number by group. `pressed` is only set if the card can be clicked.
 #[component]
-fn Card(title: String, now: Summary, groups: Groups, forge: Forge) -> Element {
+fn Card(
+    title: String,
+    now: Summary,
+    groups: Groups,
+    forge: Forge,
+    pressed: Option<bool>,
+    onclick: EventHandler<()>,
+) -> Element {
     let lines = now.lines();
     let lines_label = if lines == 1 {
         "line changed"
@@ -285,8 +462,15 @@ fn Card(title: String, now: Summary, groups: Groups, forge: Forge) -> Element {
         "lines changed"
     };
     rsx! {
-        section {
-            h2 { "{title}" }
+        section { class: if pressed.is_some() { "clickable" },
+            onclick: move |_| if pressed.is_some() { onclick.call(()) },
+            h2 {
+                if let Some(on) = pressed {
+                    button { "aria-pressed": self::pressed(on), "{title}" }
+                } else {
+                    "{title}"
+                }
+            }
             Bar { value: now.mrs as u64, label: merged(forge, now.mrs), parts: now.group_mrs.map(|n| n as u64), groups: groups.clone() }
             Bar { value: lines, label: lines_label, parts: now.group_lines, groups }
         }
@@ -299,27 +483,71 @@ fn Bar(value: u64, label: String, parts: [u64; 4], groups: Groups) -> Element {
         p { class: "value", b { {full(value)} } " {label}" }
         div { class: "bar",
             for (i , part) in parts.iter().enumerate().filter(|p| *p.1 > 0) {
-                i { key: "{i}", style: "flex-grow:{part};background:{COLORS[i]}", span { "{groups.0[i]} {full(*part)}" } }
+                i { key: "{i}", style: "flex-grow:{part};background:{COLORS[i]}", span { "{groups.names[i]} {full(*part)}" } }
             }
         }
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Split {
-    Day,
-    Week,
-    Month,
+/// The goals of the day and the month, and the skins to choose from.
+#[component]
+fn GoalList(
+    goals: Goals,
+    skin: Skin,
+    onskin: EventHandler<Skin>,
+    onclose: EventHandler<()>,
+) -> Element {
+    let row = |goal: &Goal| {
+        let share = (goal.value as f64 / goal.target as f64).min(1.0) * 100.0;
+        let unlocks = goal.skin.map(Skin::name);
+        rsx! {
+            tr { key: "{goal.id}", class: if goal.reached() { "reached" },
+                td { "{goal.name}" }
+                td { "{goal.task}" }
+                td { class: "b", i { style: "width:{share:.1}%" } }
+                td { "{full(goal.value.min(goal.target))} / {full(goal.target)}" }
+                if let Some(skin) = unlocks { td { "{skin}" } }
+            }
+        }
+    };
+    let skins = std::iter::once((Skin::Plain, true)).chain(
+        goals
+            .month
+            .iter()
+            .filter_map(|g| Some((g.skin?, goals.unlocked.contains(&g.skin?)))),
+    );
+    rsx! {
+        div { class: "backdrop", onclick: move |_| onclose.call(()),
+            div { class: "dialog goals", role: "dialog", "aria-modal": "true", "aria-label": "Goals", tabindex: "-1",
+                onclick: move |e| e.stop_propagation(),
+                onkeydown: move |e| if e.key() == Key::Escape { onclose.call(()) },
+                onmounted: move |e| async move { let _ = e.set_focus(true).await; },
+                div { class: "top",
+                    h2 { "Today" }
+                    button { onclick: move |_| onclose.call(()), "Close" }
+                }
+                table { tbody { {goals.day.iter().map(row)} } }
+                h2 { class: "next", "This month" }
+                table { tbody { {goals.month.iter().map(row)} } }
+                h2 { class: "next", "Building skin" }
+                div { class: "tabs",
+                    for (s , unlocked) in skins {
+                        button { key: "{s.name()}", disabled: !unlocked, "aria-pressed": pressed(s == skin), onclick: move |_| onskin.call(s), {s.name()} }
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[component]
 fn Numbers(dashboard: ReadSignal<Dashboard>, forge: Forge, onclose: EventHandler<()>) -> Element {
-    let mut split = use_signal(|| Split::Day);
+    let mut split = use_signal(|| Period::Day);
     let d = dashboard.read();
     let (heading, rows): (_, &[Row]) = match split() {
-        Split::Day => ("Day", &d.days),
-        Split::Week => ("Week", &d.weeks),
-        Split::Month => ("Month", &d.months),
+        Period::Day => ("Day", &d.days),
+        Period::Week => ("Week", &d.weeks),
+        Period::Month => ("Month", &d.months),
     };
     let most_mrs = rows.iter().map(|r| r.summary.mrs).max().unwrap_or(0).max(1) as f64;
     let most_lines = rows
@@ -351,8 +579,8 @@ fn Numbers(dashboard: ReadSignal<Dashboard>, forge: Forge, onclose: EventHandler
                     button { onclick: move |_| onclose.call(()), "Close" }
                 }
                 div { class: "tabs",
-                    for (s , name) in [(Split::Day, "By day"), (Split::Week, "By week"), (Split::Month, "By month")] {
-                        button { "aria-pressed": if split() == s { "true" } else { "false" }, onclick: move |_| split.set(s), "{name}" }
+                    for (s , name) in [(Period::Day, "By day"), (Period::Week, "By week"), (Period::Month, "By month")] {
+                        button { "aria-pressed": pressed(split() == s), onclick: move |_| split.set(s), "{name}" }
                     }
                 }
                 table { class: "when",
@@ -410,9 +638,23 @@ mod tests {
     }
 
     fn render_for(forge: Forge, dashboard: Dashboard, problem: Option<Problem>) -> String {
+        render_with(forge, dashboard, problem, Extras::default())
+    }
+
+    fn render_with(
+        forge: Forge,
+        dashboard: Dashboard,
+        problem: Option<Problem>,
+        extras: Extras,
+    ) -> String {
         #[component]
-        fn Root(forge: Forge, dashboard: Dashboard, problem: Option<Problem>) -> Element {
-            rsx! { Page { dashboard, problem, host: None, update: Some("9.8.7".to_string()), oled: false, weather: Weather::default(), forge, onopen: |_| {} } }
+        fn Root(
+            forge: Forge,
+            dashboard: Dashboard,
+            problem: Option<Problem>,
+            extras: Extras,
+        ) -> Element {
+            rsx! { Page { dashboard, problem, host: None, update: Some("9.8.7".to_string()), oled: false, weather: Weather::default(), forge, extras, onopen: |_| {} } }
         }
         let mut dom = VirtualDom::new_with_props(
             Root,
@@ -420,6 +662,7 @@ mod tests {
                 forge,
                 dashboard,
                 problem,
+                extras,
             },
         );
         dom.rebuild_in_place();
@@ -440,7 +683,54 @@ mod tests {
             d.day.repos.len()
         );
         let week = d.week.group_mrs[0] as u64;
-        assert!(html.contains(&format!("<span>{} {}</span>", d.groups.0[0], full(week))));
+        assert!(html.contains(&format!(
+            "<span>{} {}</span>",
+            d.groups.names[0],
+            full(week)
+        )));
+    }
+
+    #[test]
+    fn experiments_only_show_when_they_are_on() {
+        let now: Zoned = "2026-12-22T12:00[UTC]".parse().unwrap();
+        let store = mock::store(now.timestamp());
+        let d = Dashboard::new(&store.mrs, store.covered_from, &now, None);
+        let signs = [
+            "data-daytime=\"day\"",
+            "data-skin=\"Gold\"",
+            "class=\"burst\"",
+            "class=\"clickable\"",
+            "aria-label=\"Goals\"",
+            ">Company<",
+        ];
+        let off = render(d.clone(), None);
+        assert!(signs.iter().all(|sign| !off.contains(sign)));
+        let extras = Extras {
+            clickable_periods: true,
+            daytime: Some(Daytime::Day),
+            scopes: vec![Scope::Mine, Scope::Company],
+            scope: Scope::Mine,
+            goals: Some(Goals::new(&d, now.date(), Forge::GitLab)),
+            skin: Skin::Gold,
+            party: vec!["Slop cannon"],
+        };
+        let on = render_with(Forge::GitLab, d, None, extras);
+        for sign in signs {
+            assert!(on.contains(sign), "{sign}");
+        }
+    }
+
+    #[test]
+    fn a_window_stands_for_several_merges_when_there_are_too_many() {
+        let now: Zoned = "2026-12-22T20:00[UTC]".parse().unwrap();
+        let store = mock::store(now.timestamp());
+        let d = Dashboard::new(&store.mrs, store.covered_from, &now, None);
+        let count = |n| lit_windows(&store.mrs[..n], &d.groups, Forge::GitLab);
+        assert!(count(600).iter().all(|w| w.path.is_some()));
+        let many = count(1_500);
+        assert!((500..=604).contains(&many.len()), "{}", many.len());
+        let merges = |w: &Lit| w.tip.split(' ').next().unwrap().parse::<usize>().unwrap();
+        assert_eq!(many.iter().map(merges).sum::<usize>(), 1_500);
     }
 
     #[test]

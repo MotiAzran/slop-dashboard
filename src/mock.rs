@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 
+use crate::config::Experiments;
 use crate::stats::Mr;
 use crate::store::Store;
 use crate::weather::{Place, Report, Weather};
@@ -65,6 +66,33 @@ pub fn store(now: Timestamp) -> Store {
             mrs.push(dice.mr(mrs.len() as u64 + 1, merged_at));
         }
     }
+    let mut store = Store::default();
+    store.merge(mrs);
+    store.covered_from = Some(now - DAYS * 86_400);
+    store.synced_to = Some(now);
+    store
+}
+
+/// Replaces the groups of the config file with made-up ones, if it has any.
+pub fn rename_groups(experiments: &mut Experiments) {
+    if !experiments.team.is_empty() {
+        experiments.team = vec!["downtown".into()];
+    }
+    if !experiments.company.is_empty() {
+        experiments.company = ["downtown", "harbor", "uptown", "suburbs"]
+            .map(String::from)
+            .into();
+    }
+}
+
+/// Everyone's merges, for the team and company experiments.
+pub fn everyone(now: Timestamp) -> Store {
+    const DAYS: i64 = 40;
+    let mut dice = Dice(99);
+    let now = now.as_second();
+    let mrs = (0..DAYS * 90)
+        .map(|i| dice.mr(i as u64 + 1, now - i * 960))
+        .collect();
     let mut store = Store::default();
     store.merge(mrs);
     store.covered_from = Some(now - DAYS * 86_400);

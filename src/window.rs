@@ -1,5 +1,6 @@
 //! The window process. It reads the history from stdin, one JSON document per line.
 
+use std::io::Write;
 use std::process::ExitCode;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -10,17 +11,24 @@ use dioxus::prelude::*;
 use jiff::{Zoned, civil::Date};
 use tokio::sync::watch;
 
+use crate::config::{Experiments, within};
 use crate::forge::Forge;
+use crate::goals::{Goals, Progress, Skin};
 use crate::stats::Dashboard;
 use crate::store::Store;
-use crate::ui::{CSS, IDLE_JS, Page};
-use crate::weather::Weather;
+use crate::ui::{CSS, Extras, IDLE_JS, Page, Scope};
+use crate::weather::{Daytime, Weather};
 
 pub const FLAG: &str = "--window";
 const SHOW: &str = "show ";
 const UPDATE: &str = "update ";
 const OLED: &str = "oled ";
 const WEATHER: &str = "weather ";
+const EXPERIMENTS: &str = "experiments ";
+const EVERYONE: &str = "everyone ";
+const PROGRESS: &str = "progress ";
+/// How long the fireworks take.
+const PARTY: Duration = Duration::from_secs(12);
 
 /// The line that brings the window to the front with `date`, or today, in the main view.
 pub fn show_line(date: Option<Date>) -> String {
@@ -43,29 +51,59 @@ pub fn weather_line(weather: Weather) -> String {
     format!("{WEATHER}{}", weather.name())
 }
 
+/// The line that says which experiments are on.
+pub fn experiments_line(experiments: &Experiments) -> String {
+    let json = serde_json::to_string(experiments).unwrap_or_default();
+    format!("{EXPERIMENTS}{json}")
+}
+
+/// The line with everyone's merges, as JSON.
+pub fn everyone_line(json: &str) -> String {
+    format!("{EVERYONE}{json}")
+}
+
+/// The line with the skin and what was celebrated, as JSON. The window prints the same line when that changes.
+pub fn progress_line(json: &str) -> String {
+    format!("{PROGRESS}{json}")
+}
+
+/// The JSON from a `progress_line`.
+pub fn read_progress(line: &str) -> Option<&str> {
+    line.strip_prefix(PROGRESS)
+}
+
 struct Input {
     forge: Forge,
     store: watch::Receiver<Arc<Store>>,
+    everyone: watch::Receiver<Arc<Store>>,
     show: watch::Receiver<Option<Date>>,
     update: watch::Receiver<Option<String>>,
     oled: watch::Receiver<bool>,
     weather: watch::Receiver<Weather>,
+    experiments: watch::Receiver<Experiments>,
+    progress: watch::Receiver<Option<Progress>>,
 }
 static INPUT: OnceLock<Input> = OnceLock::new();
 
 pub fn run(forge: Forge) -> ExitCode {
     let (store_tx, store) = watch::channel(Arc::default());
+    let (everyone_tx, everyone) = watch::channel(Arc::default());
     let (show_tx, show) = watch::channel(None);
     let (update_tx, update) = watch::channel(None);
     let (oled_tx, oled) = watch::channel(false);
     let (weather_tx, weather) = watch::channel(Weather::default());
+    let (experiments_tx, experiments) = watch::channel(Experiments::default());
+    let (progress_tx, progress) = watch::channel(None);
     let _ = INPUT.set(Input {
         forge,
         store,
+        everyone,
         show,
         update,
         oled,
         weather,
+        experiments,
+        progress,
     });
     std::thread::spawn(move || {
         for line in std::io::stdin().lines().map_while(Result::ok) {
@@ -77,6 +115,14 @@ pub fn run(forge: Forge) -> ExitCode {
                 let _ = oled_tx.send(on == "true");
             } else if let Some(name) = line.strip_prefix(WEATHER) {
                 let _ = weather_tx.send(Weather::from_name(name).unwrap_or_default());
+            } else if let Some(json) = line.strip_prefix(EXPERIMENTS) {
+                let _ = experiments_tx.send(serde_json::from_str(json).unwrap_or_default());
+            } else if let Some(json) = line.strip_prefix(EVERYONE) {
+                if let Ok(store) = serde_json::from_str(json) {
+                    let _ = everyone_tx.send(Arc::new(store));
+                }
+            } else if let Some(json) = read_progress(&line) {
+                let _ = progress_tx.send(Some(serde_json::from_str(json).unwrap_or_default()));
             } else if let Ok(store) = serde_json::from_str(&line) {
                 let _ = store_tx.send(Arc::new(store));
             }
@@ -100,27 +146,46 @@ pub fn run(forge: Forge) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-#[component]
-fn App() -> Element {
-    let input = INPUT.get().expect("set before launch");
-    let mut store = use_signal(|| input.store.borrow().clone());
-    let mut date = use_signal(|| *input.show.borrow());
-    let mut now = use_signal(Zoned::now);
-    let mut update = use_signal(|| input.update.borrow().clone());
-    let mut oled = use_signal(|| *input.oled.borrow());
-    let mut weather = use_signal(|| *input.weather.borrow());
-    let window = use_window();
-
+/// The latest value that came in.
+fn use_latest<T: Clone + 'static>(input: &'static watch::Receiver<T>) -> Signal<T> {
+    let mut latest = use_signal(|| input.borrow().clone());
     use_future(move || async move {
-        let mut updates = input.store.clone();
+        let mut input = input.clone();
         loop {
-            let latest = updates.borrow_and_update().clone();
-            store.set(latest);
-            if updates.changed().await.is_err() {
+            let value = input.borrow_and_update().clone();
+            latest.set(value);
+            if input.changed().await.is_err() {
                 return;
             }
         }
     });
+    latest
+}
+
+/// Gives the agent the progress to save.
+fn save(progress: &Progress) {
+    if let Ok(json) = serde_json::to_string(progress) {
+        let mut out = std::io::stdout();
+        let _ = writeln!(out, "{}", progress_line(&json)).and_then(|()| out.flush());
+    }
+}
+
+#[component]
+fn App() -> Element {
+    let input = INPUT.get().expect("set before launch");
+    let store = use_latest(&input.store);
+    let everyone = use_latest(&input.everyone);
+    let update = use_latest(&input.update);
+    let oled = use_latest(&input.oled);
+    let weather = use_latest(&input.weather);
+    let experiments = use_latest(&input.experiments);
+    let mut progress = use_latest(&input.progress);
+    let mut date = use_signal(|| *input.show.borrow());
+    let mut now = use_signal(Zoned::now);
+    let mut scope = use_signal(Scope::default);
+    let mut party = use_signal(Vec::new);
+    let window = use_window();
+
     use_future(move || {
         let window = window.clone();
         async move {
@@ -133,58 +198,108 @@ fn App() -> Element {
             }
         }
     });
-    use_future(move || async move {
-        let mut updates = input.update.clone();
-        loop {
-            let latest = updates.borrow_and_update().clone();
-            update.set(latest);
-            if updates.changed().await.is_err() {
-                return;
-            }
-        }
-    });
-    use_future(move || async move {
-        let mut changes = input.oled.clone();
-        loop {
-            let on = *changes.borrow_and_update();
-            oled.set(on);
-            if changes.changed().await.is_err() {
-                return;
-            }
-        }
-    });
-    use_future(move || async move {
-        let mut changes = input.weather.clone();
-        loop {
-            let latest = *changes.borrow_and_update();
-            weather.set(latest);
-            if changes.changed().await.is_err() {
-                return;
-            }
-        }
-    });
     // A new day starts even when nothing is merged.
     use_future(move || async move {
         loop {
             tokio::time::sleep(Duration::from_secs(20)).await;
             let current = Zoned::now();
-            if current.date() != now.peek().date() {
+            let light = |time: &Zoned| {
+                experiments
+                    .peek()
+                    .day_and_night
+                    .then(|| Daytime::at(time.hour()))
+            };
+            let changed = {
+                let known = now.peek();
+                current.date() != known.date() || light(&current) != light(&known)
+            };
+            if changed {
                 now.set(current);
             }
         }
     });
 
     let dashboard = use_memo(move || {
-        let store = store.read();
-        Dashboard::new(&store.mrs, store.covered_from, &now.read(), date())
-    });
-    let problem = use_memo(move || store.read().problem.clone());
-    let host = use_memo(move || store.read().host.clone());
-    rsx! {
-        Page { dashboard: dashboard(), problem: problem(), host: host(), update: update(), oled: oled(), weather: weather(), forge: input.forge, onopen: move |path| {
-            if let Some(host) = &store.peek().host {
-                let _ = webbrowser::open(&format!("https://{host}/{path}"));
+        let experiments = experiments.read();
+        let groups = match scope() {
+            Scope::Mine => {
+                let store = store.read();
+                return Dashboard::new(&store.mrs, store.covered_from, &now.read(), date());
             }
-        } }
+            Scope::Team => &experiments.team,
+            Scope::Company => &experiments.company,
+        };
+        let store = everyone.read();
+        let mrs = store.mrs.iter().filter(|m| within(&m.repo, groups));
+        let mrs: Vec<_> = mrs.cloned().collect();
+        Dashboard::of_team(&mrs, store.covered_from, &now.read(), date())
+    });
+    let goals = use_memo(move || {
+        experiments.read().achievements.then(|| {
+            let (store, now) = (store.read(), now.read());
+            let mine = Dashboard::new(&store.mrs, store.covered_from, &now, None);
+            Goals::new(&mine, now.date(), input.forge)
+        })
+    });
+    use_effect(move || {
+        let (goals, Some(mut latest)) = (goals.read(), progress()) else {
+            return;
+        };
+        let new = goals.as_ref().map(|g| latest.celebrate(g));
+        let Some(new) = new.filter(|new| !new.is_empty()) else {
+            return;
+        };
+        save(&latest);
+        progress.set(Some(latest));
+        party.set(new);
+        spawn(async move {
+            tokio::time::sleep(PARTY).await;
+            party.set(Vec::new());
+        });
+    });
+    let problem = use_memo(move || match scope() {
+        Scope::Mine => store.read().problem.clone(),
+        _ => everyone.read().problem.clone(),
+    });
+    let host = use_memo(move || store.read().host.clone());
+    let extras = use_memo(move || {
+        let experiments = experiments.read();
+        let mut scopes = vec![Scope::Mine];
+        if !experiments.team.is_empty() {
+            scopes.push(Scope::Team);
+        }
+        if !experiments.company.is_empty() {
+            scopes.push(Scope::Company);
+        }
+        Extras {
+            clickable_periods: experiments.clickable_periods,
+            daytime: experiments
+                .day_and_night
+                .then(|| Daytime::at(now.read().hour())),
+            scopes: if scopes.len() > 1 { scopes } else { Vec::new() },
+            scope: scope(),
+            goals: goals(),
+            skin: match &*progress.read() {
+                Some(progress) if experiments.achievements => progress.skin,
+                _ => Skin::Plain,
+            },
+            party: party(),
+        }
+    });
+    rsx! {
+        Page { dashboard: dashboard(), problem: problem(), host: host(), update: update(), oled: oled(), weather: weather(), forge: input.forge, extras: extras(),
+            onscope: move |chosen| scope.set(chosen),
+            onskin: move |skin| {
+                let mut latest = progress().unwrap_or_default();
+                latest.skin = skin;
+                save(&latest);
+                progress.set(Some(latest));
+            },
+            onopen: move |path| {
+                if let Some(host) = &store.peek().host {
+                    let _ = webbrowser::open(&format!("https://{host}/{path}"));
+                }
+            }
+        }
     }
 }

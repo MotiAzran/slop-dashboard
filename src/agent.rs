@@ -1,6 +1,6 @@
 //! The always-running menu bar (or tray) process. It has no webview; the window is a child process.
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::panic::catch_unwind;
 use std::process::{Command, ExitCode, Stdio};
@@ -14,11 +14,13 @@ use dioxus::desktop::trayicon::menu::{
     CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem,
 };
 use dioxus::desktop::trayicon::{Icon, TrayIcon, TrayIconBuilder};
-use jiff::{Zoned, civil::Date};
+use jiff::{Timestamp, Zoned, civil::Date};
 
+use crate::config::Config;
 use crate::forge::Forge;
 use crate::stats::{Dashboard, compact, full};
 use crate::store::Store;
+use crate::sync::Plan;
 use crate::weather::{self, Place, Point, Report, Weather};
 use crate::{location, mock, platform, sync, update, window};
 
@@ -32,6 +34,10 @@ enum Msg {
         lines: u64,
         mrs: usize,
     },
+    /// Everyone's merges, as a line for the window.
+    Everyone(Arc<str>),
+    /// What the window wants to be remembered, as JSON.
+    Progress(String),
     Menu(MenuId),
     Open(Option<Date>),
     /// A newer version is out.
@@ -54,8 +60,16 @@ pub enum Mode {
     Mock,
 }
 
-/// `date` is the day to show first instead of today. `city` is where to take the weather from.
-pub fn run(forge: Forge, mode: Mode, date: Option<Date>, city: Option<String>) -> ExitCode {
+/// `date` is the day to show first instead of today.
+pub fn run(forge: Forge, mode: Mode, date: Option<Date>, config: Config) -> ExitCode {
+    let Config {
+        city,
+        mut experiments,
+        ..
+    } = config;
+    if mode == Mode::Mock {
+        mock::rename_groups(&mut experiments);
+    }
     let open = mode != Mode::Background;
     let dir = forge.dir(&if mode == Mode::Mock {
         std::env::temp_dir().join("slop-meter-mock")
@@ -74,6 +88,7 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>, city: Option<String>) -
     let oled_file = dir.join("oled");
     // The weather follows the computer's location while this file exists. It has the last known one.
     let location_file = dir.join("location");
+    let progress_file = dir.join("progress.json");
     // The lock lasts as long as this file handle, so it has to stay alive until exit.
     let lock = match std::fs::File::create(dir.join("lock")) {
         Ok(lock) => lock,
@@ -113,16 +128,38 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>, city: Option<String>) -
     }));
 
     let (refresh, refreshes) = channel();
+    let mut refresh = vec![refresh];
     std::thread::spawn({
         let proxy = proxy.clone();
+        let history = dir.join("history.json");
         move || {
             let publish = |store: &Store| publish(store, &proxy);
             match mode {
                 Mode::Mock => mock::run(refreshes, publish),
-                _ => sync::run(forge, dir.join("history.json"), refreshes, publish),
+                _ => sync::run(Plan::mine(forge), history, refreshes, publish),
             }
         }
     });
+    let groups = experiments.groups();
+    if !groups.is_empty() {
+        let (tx, refreshes) = channel();
+        refresh.push(tx);
+        let proxy = proxy.clone();
+        let history = dir.join("everyone.json");
+        std::thread::spawn(move || {
+            let publish = |store: &Store| match serde_json::to_string(store) {
+                Ok(json) => {
+                    let line = window::everyone_line(&json).into();
+                    let _ = proxy.send_event(Msg::Everyone(line));
+                }
+                Err(e) => eprintln!("couldn't encode everyone's history: {e}"),
+            };
+            match mode {
+                Mode::Mock => publish(&mock::everyone(Timestamp::now())),
+                _ => sync::run(Plan::groups(forge, groups), history, refreshes, publish),
+            }
+        });
+    }
 
     if mode != Mode::Mock {
         let proxy = proxy.clone();
@@ -166,6 +203,7 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>, city: Option<String>) -
     let mut asked_to_locate = false;
     let mut child: Option<Sender<Arc<str>>> = None;
     let mut data: Option<Arc<str>> = None;
+    let mut everyone: Option<Arc<str>> = None;
     let mut newer: Option<String> = None;
     let mut open_when_ready = open;
     let mut date = date;
@@ -202,6 +240,17 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>, city: Option<String>) -
                 }
                 data = Some(json);
                 show = std::mem::take(&mut open_when_ready);
+            }
+            Event::UserEvent(Msg::Everyone(line)) => {
+                if let Some(child) = &child {
+                    let _ = child.send(line.clone());
+                }
+                everyone = Some(line);
+            }
+            Event::UserEvent(Msg::Progress(json)) => {
+                if let Err(e) = std::fs::write(&progress_file, json) {
+                    eprintln!("couldn't save the progress: {e}");
+                }
             }
             Event::UserEvent(Msg::Open(requested)) => {
                 date = requested;
@@ -300,7 +349,7 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>, city: Option<String>) -
                     }
                 }
                 UPDATE => drop(webbrowser::open(update::PAGE)),
-                SYNC => drop(refresh.send(())),
+                SYNC => refresh.retain(|r| r.send(()).is_ok()),
                 LOGIN => {
                     if let Some(tray) = &tray {
                         let on = tray.login.is_checked();
@@ -321,7 +370,15 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>, city: Option<String>) -
                 (None, Some(json)) => match spawn_window(forge, &proxy) {
                     Ok(tx) => {
                         let _ = tx.send(window::show_line(date).into());
+                        let _ = tx.send(window::experiments_line(&experiments).into());
+                        if experiments.achievements {
+                            let saved = std::fs::read_to_string(&progress_file);
+                            let _ = tx.send(window::progress_line(saved.unwrap_or_default().trim()).into());
+                        }
                         let _ = tx.send(json.clone());
+                        if let Some(everyone) = &everyone {
+                            let _ = tx.send(everyone.clone());
+                        }
                         let _ = tx.send(window::oled_line(oled_file.exists()).into());
                         let _ = tx.send(window::weather_line(weather).into());
                         if let Some(version) = &newer {
@@ -382,7 +439,18 @@ fn spawn_window(forge: Forge, proxy: &EventLoopProxy<Msg>) -> std::io::Result<Se
     let mut child = Command::new(std::env::current_exe()?)
         .args([window::FLAG, forge.flag()])
         .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
         .spawn()?;
+    if let Some(stdout) = child.stdout.take() {
+        let proxy = proxy.clone();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if let Some(json) = window::read_progress(&line) {
+                    let _ = proxy.send_event(Msg::Progress(json.into()));
+                }
+            }
+        });
+    }
     let stdin = child.stdin.take();
     let (tx, rx) = channel::<Arc<str>>();
     std::thread::spawn(move || {

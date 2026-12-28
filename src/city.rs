@@ -16,10 +16,20 @@ const RGB: [[f64; 3]; 4] = [
 const NIGHT: [f64; 3] = [10.0, 13.0, 28.0];
 const LIGHT: [f64; 3] = [236.0, 234.0, 246.0];
 const CENTER_X: f64 = 442.0;
-/// Lots per district side.
+/// Lots per district side, for a day and for longer periods or more people.
 const MAX_LOTS: usize = 4;
+const MAX_LOTS_CROWDED: usize = 7;
 
 type Point = (f64, f64);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Look {
+    /// Makes room for more repositories than a day has.
+    pub crowded: bool,
+    /// Spreads the groups over all districts, instead of one each.
+    pub mixed: bool,
+    pub daylight: bool,
+}
 
 fn mix(color: usize, share: f64, with: [f64; 3]) -> String {
     let [r, g, b] =
@@ -68,20 +78,25 @@ pub struct City {
 }
 
 impl City {
-    pub fn new(day: &Summary) -> Self {
+    pub fn new(summary: &Summary, look: Look) -> Self {
         let mut districts: [Vec<&RepoStat>; 4] = Default::default();
-        for repo in &day.repos {
-            districts[repo.group].push(repo);
+        for (i, repo) in summary.repos.iter().enumerate() {
+            districts[if look.mixed { i % 4 } else { repo.group }].push(repo);
         }
+        let max = if look.crowded {
+            MAX_LOTS_CROWDED
+        } else {
+            MAX_LOTS
+        };
         let largest = districts.iter().map(Vec::len).max().unwrap_or(0);
-        let side = (2..MAX_LOTS).find(|n| n * n >= largest).unwrap_or(MAX_LOTS);
+        let side = (2..max).find(|n| n * n >= largest).unwrap_or(max);
         let n = side as f64;
         let reach = n + 1.0;
         let tile = (189.0 / reach).min(58.0);
         let center_y = H - 34.0 - reach * tile;
         let at = |a: f64, b: f64| (CENTER_X + (a - b) * tile, center_y + (a + b) * tile * 0.5);
         let max_height = (H * 0.42).min(center_y - (n + 0.35) * tile - 62.0);
-        let most = day.repos.first().map_or(1, |r| r.lines.max(1)) as f64;
+        let most = summary.repos.first().map_or(1, |r| r.lines.max(1)) as f64;
 
         // The biggest repositories take the back lots, where they hide the least.
         let mut slots: Vec<(usize, usize)> =
@@ -105,7 +120,7 @@ impl City {
                 match repos.get(i) {
                     Some(repo) => {
                         let height = 7.0 + (repo.lines as f64).ln_1p() / most.ln_1p() * max_height;
-                        placed.push((a + b, building(repo, d, x, y, half, height)));
+                        placed.push((a + b, building(repo, look.daylight, x, y, half, height)));
                     }
                     None => lots.push(polygon(&[
                         (x, y - half / 2.0),
@@ -158,7 +173,14 @@ impl City {
     }
 }
 
-fn building(stat: &RepoStat, color: usize, x: f64, y: f64, half: f64, h: f64) -> Building {
+fn building(stat: &RepoStat, daylight: bool, x: f64, y: f64, half: f64, h: f64) -> Building {
+    let color = stat.group;
+    // How much of its color each wall, and each dark window, has.
+    let [left, right, dark_left_share, dark_right_share] = if daylight {
+        [0.55, 0.75, 0.38, 0.52]
+    } else {
+        [0.2, 0.36, 0.3, 0.5]
+    };
     let q = half / 2.0;
     let mut windows: Vec<(f64, bool, String)> = Vec::new();
     let seed = stat
@@ -212,11 +234,11 @@ fn building(stat: &RepoStat, color: usize, x: f64, y: f64, half: f64, h: f64) ->
         roof_y: y - q - h,
         faces: [
             (
-                mix(color, 0.2, NIGHT),
+                mix(color, left, NIGHT),
                 polygon(&[(x - half, y), (x, y + q), (x, y + q - h), (x - half, y - h)]),
             ),
             (
-                mix(color, 0.36, NIGHT),
+                mix(color, right, NIGHT),
                 polygon(&[(x + half, y), (x, y + q), (x, y + q - h), (x + half, y - h)]),
             ),
             (
@@ -229,8 +251,8 @@ fn building(stat: &RepoStat, color: usize, x: f64, y: f64, half: f64, h: f64) ->
                 ]),
             ),
         ],
-        dark_left: (mix(color, 0.3, NIGHT), dark_left),
-        dark_right: (mix(color, 0.5, NIGHT), dark_right),
+        dark_left: (mix(color, dark_left_share, NIGHT), dark_left),
+        dark_right: (mix(color, dark_right_share, NIGHT), dark_right),
         lit,
         label: None,
     }
@@ -325,7 +347,7 @@ mod tests {
     #[test]
     fn empty_and_crowded_days_stay_on_canvas() {
         for repos in [0, 1, 5, 16, 30] {
-            let city = City::new(&day(repos));
+            let city = City::new(&day(repos), Look::default());
             assert_eq!(city.buildings.len() + city.hidden, repos);
             assert!(
                 city.buildings
@@ -337,12 +359,26 @@ mod tests {
     }
 
     #[test]
+    fn a_month_has_room_for_more_repositories() {
+        for mixed in [false, true] {
+            let look = Look {
+                crowded: true,
+                mixed,
+                daylight: false,
+            };
+            let city = City::new(&day(49), look);
+            assert_eq!((city.buildings.len(), city.hidden), (49, 0));
+            assert!(city.buildings.iter().all(|b| b.roof_y > 40.0));
+        }
+    }
+
+    #[test]
     fn one_huge_repository_leaves_the_others_visible() {
         let mut day = day(3);
         for (repo, lines) in day.repos.iter_mut().zip([100_000, 100, 0]) {
             repo.lines = lines;
         }
-        let city = City::new(&day);
+        let city = City::new(&day, Look::default());
         let height = |name: &str| {
             let b = city.buildings.iter().find(|b| b.stat.repo == name).unwrap();
             let (_, wall) = &b.faces[0];

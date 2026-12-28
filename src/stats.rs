@@ -1,6 +1,7 @@
 //! Turns the merge history into the numbers on screen.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use jiff::civil::Date;
 use jiff::{ToSpan, Zoned, tz::TimeZone};
@@ -33,15 +34,19 @@ fn short(repo: &str) -> &str {
     repo.rsplit('/').next().unwrap_or(repo)
 }
 
-/// The three top-level groups or owners with the most merges, and "other" if there are more.
+/// The three groups with the most merges, and "other" if there are more.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Groups(pub Vec<String>);
+pub struct Groups {
+    pub names: Vec<String>,
+    /// Which part of a repository's path names its group. 0 is the top-level group or owner.
+    depth: usize,
+}
 
 impl Groups {
-    fn new(mrs: &[Mr]) -> Self {
+    fn new(mrs: &[Mr], depth: usize) -> Self {
         let mut merges: HashMap<&str, usize> = HashMap::new();
         for mr in mrs {
-            *merges.entry(top(&mr.repo)).or_default() += 1;
+            *merges.entry(part(&mr.repo, depth)).or_default() += 1;
         }
         let mut merges: Vec<_> = merges.into_iter().collect();
         merges.sort_by(|a, b| (b.1, a.0).cmp(&(a.1, b.0)));
@@ -49,20 +54,32 @@ impl Groups {
         if merges.len() > 3 {
             names.push("other".into());
         }
-        Groups(names)
+        Groups { names, depth }
+    }
+
+    /// Goes as deep as it takes to tell the repositories apart.
+    fn inside_shared(mrs: &[Mr]) -> Self {
+        let splits = |depth: usize| {
+            let first = mrs.first().map(|m| part(&m.repo, depth));
+            mrs.iter().any(|m| {
+                Some(part(&m.repo, depth)) != first || m.repo.split('/').nth(depth + 1).is_none()
+            })
+        };
+        let depth = (0..).find(|d| mrs.is_empty() || splits(*d)).unwrap_or(0);
+        Groups::new(mrs, depth)
     }
 
     pub fn of(&self, repo: &str) -> usize {
-        let named = self.0.iter().take(3);
+        let named = self.names.iter().take(3);
         named
             .enumerate()
-            .find(|g| g.1 == top(repo))
+            .find(|g| g.1 == part(repo, self.depth))
             .map_or(3, |g| g.0)
     }
 }
 
-fn top(repo: &str) -> &str {
-    repo.split('/').next().unwrap_or(repo)
+fn part(repo: &str, depth: usize) -> &str {
+    repo.split('/').nth(depth).unwrap_or(short(repo))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -132,10 +149,18 @@ pub struct Row {
     pub summary: Summary,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Period {
+    #[default]
+    Day,
+    Week,
+    Month,
+}
+
 /// What the periods are called.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Names {
-    /// Follows "MRs merged".
+    /// The day, as it follows "MRs merged".
     pub when: String,
     pub day: String,
     pub week: String,
@@ -169,6 +194,17 @@ impl Names {
     }
 }
 
+impl Names {
+    /// Follows "MRs merged".
+    pub fn when(&self, period: Period) -> String {
+        match period {
+            Period::Day => self.when.clone(),
+            Period::Week => self.week.to_lowercase(),
+            Period::Month => self.month.to_lowercase(),
+        }
+    }
+}
+
 fn week_start(date: Date) -> Date {
     date.saturating_sub(i64::from(date.weekday().to_sunday_zero_offset()).days())
 }
@@ -178,7 +214,10 @@ fn week_start(date: Date) -> Date {
 pub struct Dashboard {
     pub names: Names,
     pub groups: Groups,
-    pub day_mrs: Vec<Mr>,
+    /// Every merge of the week and the month.
+    mrs: Arc<[Mr]>,
+    /// When the day, week and month start.
+    starts: [i64; 3],
     pub day: Summary,
     pub week: Summary,
     pub month: Summary,
@@ -191,11 +230,43 @@ impl Dashboard {
     /// `mrs` must be sorted by merge time and complete from `covered_from` on.
     /// Without a `date`, it shows today.
     pub fn new(mrs: &[Mr], covered_from: Option<i64>, now: &Zoned, date: Option<Date>) -> Self {
+        Self::build(mrs, Groups::new(mrs, 0), covered_from, now, date)
+    }
+
+    /// Like `new`, for merges that may all be inside one group. Its repositories or subgroups get the colors then.
+    pub fn of_team(mrs: &[Mr], covered_from: Option<i64>, now: &Zoned, date: Option<Date>) -> Self {
+        Self::build(mrs, Groups::inside_shared(mrs), covered_from, now, date)
+    }
+
+    /// Whether the groups are parts of one group.
+    pub fn is_one_group(&self) -> bool {
+        self.groups.depth > 0
+    }
+
+    pub fn summary(&self, period: Period) -> &Summary {
+        match period {
+            Period::Day => &self.day,
+            Period::Week => &self.week,
+            Period::Month => &self.month,
+        }
+    }
+
+    pub fn mrs(&self, period: Period) -> &[Mr] {
+        let start = self.starts[period as usize];
+        &self.mrs[self.mrs.partition_point(|m| m.merged_at < start)..]
+    }
+
+    fn build(
+        mrs: &[Mr],
+        groups: Groups,
+        covered_from: Option<i64>,
+        now: &Zoned,
+        date: Option<Date>,
+    ) -> Self {
         let tz = now.time_zone().clone();
         let start = |date: Date| start_of(date, &tz);
         let date = date.unwrap_or(now.date());
         let names = Names::new(date, now.date());
-        let groups = Groups::new(mrs);
         let end = start(date.saturating_add(1.day()));
         let mrs = &mrs[..mrs.partition_point(|m| m.merged_at < end)];
         let slice = |from: Date, to: Date| {
@@ -224,7 +295,8 @@ impl Dashboard {
         };
 
         Dashboard {
-            day_mrs: slice(day(0), day(-1)).to_vec(),
+            mrs: slice(week(0).min(month(0)), day(-1)).into(),
+            starts: [day(0), week(0), month(0)].map(start),
             day: sum(day(0), day(-1)),
             week: sum(week(0), week(-1)),
             month: sum(month(0), month(-1)),
@@ -376,10 +448,40 @@ mod tests {
     fn the_busiest_groups_get_their_own_colors() {
         let day = "2026-12-22T01:00";
         let mrs = ["a/x", "b/x", "b/y", "c/x", "c/x/y", "d/x"].map(|repo| mr(repo, day, 1));
-        let groups = Groups::new(&mrs);
-        assert_eq!(groups.0, ["b", "c", "a", "other"]);
+        let groups = Groups::new(&mrs, 0);
+        assert_eq!(groups.names, ["b", "c", "a", "other"]);
         assert_eq!([groups.of("c/z"), groups.of("d/x")], [1, 3]);
-        assert_eq!(Groups::new(&mrs[..3]).0, ["b", "a"]);
+        assert_eq!(Groups::new(&mrs[..3], 0).names, ["b", "a"]);
+    }
+
+    #[test]
+    fn one_shared_group_is_split_by_what_is_in_it() {
+        let groups = |repos: &[&str]| {
+            let mrs: Vec<_> = repos.iter().map(|r| mr(r, "2026-12-22T01:00", 1)).collect();
+            Groups::inside_shared(&mrs)
+        };
+        let inside = groups(&["a/x", "a/x", "a/y"]);
+        assert_eq!(inside.names, ["x", "y"]);
+        assert_eq!([inside.of("a/y"), inside.of("a/z")], [1, 3]);
+        assert_eq!(groups(&["a/x", "b/x"]).names, ["a", "b"]);
+        assert_eq!(groups(&["a/s/x", "a/s/y"]).names, ["x", "y"]);
+        assert_eq!(groups(&["a/x"]).names, ["x"]);
+        assert!(groups(&[]).names.is_empty());
+    }
+
+    #[test]
+    fn a_period_has_its_own_merges_even_across_months() {
+        let mrs = [
+            mr("a/a", "2026-11-29T12:00", 1),
+            mr("a/b", "2026-12-01T12:00", 1),
+            mr("a/c", "2026-12-02T12:00", 1),
+        ];
+        let now = at("2026-12-02T13:00");
+        let d = Dashboard::new(&mrs, Some(0), &now, None);
+        let counts =
+            [Period::Day, Period::Week, Period::Month].map(|p| (d.mrs(p).len(), d.summary(p).mrs));
+        assert_eq!(counts, [(1, 1), (3, 3), (2, 2)]);
+        assert_eq!(d.names.when(Period::Week), "this week");
     }
 
     #[test]

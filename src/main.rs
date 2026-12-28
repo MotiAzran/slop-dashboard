@@ -46,5 +46,5 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    agent::run(forge.unwrap_or(config.forge), mode, date, config.city)
+    agent::run(forge.unwrap_or(config.forge), mode, date, config)
 }
