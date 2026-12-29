@@ -13,7 +13,7 @@ use dioxus::prelude::*;
 use crate::city::{Building, COLORS, Car, City, H, Look, Tower, W};
 use crate::forge::{Forge, Problem};
 use crate::goals::{Goal, Goals, Skin};
-use crate::league::latest_authors;
+use crate::league::top_authors;
 use crate::setup::{Guide, Step};
 use crate::sites::Site;
 use crate::stats::{Dashboard, Groups, Mr, Period, Row, Slice, Summary, full};
@@ -443,7 +443,7 @@ fn Scene(
         HashMap::new()
     };
     let people = if league {
-        latest_authors(d.mrs(period()))
+        top_authors(d.mrs(period()))
     } else {
         Default::default()
     };

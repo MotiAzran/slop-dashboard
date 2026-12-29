@@ -112,11 +112,20 @@ fn award(players: &mut [Player], award: Award, least: i64, value: impl Fn(&Playe
     }
 }
 
-/// Who merged last in each repository. `mrs` must be sorted by merge time.
-pub fn latest_authors(mrs: &[Mr]) -> BTreeMap<&str, &str> {
-    mrs.iter()
-        .filter_map(|m| Some((m.repo.as_str(), m.author.as_deref()?)))
-        .collect()
+/// Who merged the most in each repository. Ties go to more lines, then to the latest merge.
+/// `mrs` must be sorted by merge time.
+pub fn top_authors(mrs: &[Mr]) -> BTreeMap<&str, &str> {
+    // Merges, lines and the position of the last merge.
+    let mut tallies: BTreeMap<(&str, &str), (usize, u64, usize)> = BTreeMap::new();
+    for (i, mr) in mrs.iter().enumerate() {
+        if let Some(name) = mr.author.as_deref() {
+            let tally = tallies.entry((&mr.repo, name)).or_default();
+            *tally = (tally.0 + 1, tally.1 + mr.lines(), i);
+        }
+    }
+    let mut ranked: Vec<_> = tallies.into_iter().collect();
+    ranked.sort_by_key(|t| t.1);
+    ranked.into_iter().map(|(who, _)| who).collect()
 }
 
 #[cfg(test)]
@@ -153,6 +162,26 @@ mod tests {
         assert_eq!(sam.awards, [Award::Tourist]);
         let districts: Vec<_> = league.districts.iter().map(|d| (d.name, d.score)).collect();
         assert_eq!(districts, [("b", 2.0), ("a", 1.5)]);
-        assert_eq!(latest_authors(&mrs)["a/x"], "lee");
+    }
+
+    #[test]
+    fn the_top_author_has_the_most_merges_then_lines_then_the_latest() {
+        let top = |merges: &[(&str, u64)]| {
+            let mrs: Vec<_> = merges
+                .iter()
+                .map(|(name, added)| Mr {
+                    repo: "a/x".into(),
+                    added: *added,
+                    author: Some(name.to_string()),
+                    ..Default::default()
+                })
+                .collect();
+            top_authors(&mrs)["a/x"].to_string()
+        };
+        assert_eq!(top(&[("sam", 1), ("sam", 1), ("lee", 90)]), "sam");
+        assert_eq!(top(&[("sam", 5), ("lee", 2)]), "sam");
+        assert_eq!(top(&[("sam", 5), ("lee", 5)]), "lee");
+        assert_eq!(top(&[("lee", 5), ("sam", 5)]), "sam");
+        assert!(top_authors(&[Mr::default()]).is_empty());
     }
 }
