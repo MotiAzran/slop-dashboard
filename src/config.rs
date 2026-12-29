@@ -16,8 +16,8 @@ pub struct Config {
     pub experiments: Experiments,
 }
 
-/// Features to try out. All are off by default.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+/// Features to turn on or off. `default` says which ones are on without a setting.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Experiments {
     /// Clicking a week or month shows its city.
@@ -38,6 +38,22 @@ pub struct Experiments {
     pub team: Vec<String>,
     /// The same for the company.
     pub company: Vec<String>,
+}
+
+impl Default for Experiments {
+    fn default() -> Self {
+        Experiments {
+            clickable_periods: false,
+            living_city: true,
+            ai_factories: false,
+            cinema: true,
+            day_and_night: false,
+            league: false,
+            achievements: true,
+            team: Vec::new(),
+            company: Vec::new(),
+        }
+    }
 }
 
 impl Experiments {
@@ -97,14 +113,34 @@ mod tests {
     }
 
     #[test]
-    fn experiments_are_off_until_the_file_turns_them_on() {
-        let config: Config = toml::from_str("").unwrap();
-        assert_eq!(config.experiments, Experiments::default());
-        let config: Config =
-            toml::from_str("[experiments]\nachievements = true\nteam = [\"mill\"]").unwrap();
-        assert!(config.experiments.achievements && !config.experiments.day_and_night);
-        assert_eq!(config.experiments.groups(), ["mill"]);
-        assert!(toml::from_str::<Config>("[experiments]\nfireworks = true").is_err());
+    fn the_file_turns_experiments_on_and_off() {
+        let parse = |text| toml::from_str::<Config>(text).map(|c| c.experiments);
+        assert_eq!(parse(""), Ok(Experiments::default()));
+        assert_eq!(parse("[experiments]"), Ok(Experiments::default()));
+        let on = |e: &Experiments| {
+            [
+                (e.achievements, "achievements"),
+                (e.living_city, "living_city"),
+                (e.cinema, "cinema"),
+                (e.clickable_periods, "clickable_periods"),
+                (e.day_and_night, "day_and_night"),
+                (e.ai_factories, "ai_factories"),
+                (e.league, "league"),
+            ]
+            .into_iter()
+            .filter_map(|(on, name)| on.then_some(name))
+            .collect::<Vec<_>>()
+        };
+        let default = Experiments::default();
+        assert_eq!(on(&default), ["achievements", "living_city", "cinema"]);
+        assert!(default.groups().is_empty());
+        let off = "[experiments]\nachievements = false\nliving_city = false\ncinema = false";
+        assert!(on(&parse(off).unwrap()).is_empty());
+        let mixed =
+            parse("[experiments]\ncinema = false\nleague = true\nteam = [\"mill\"]").unwrap();
+        assert_eq!(on(&mixed), ["achievements", "living_city", "league"]);
+        assert_eq!(mixed.groups(), ["mill"]);
+        assert!(parse("[experiments]\nfireworks = true").is_err());
     }
 
     #[test]
