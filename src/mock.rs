@@ -55,6 +55,7 @@ impl Dice {
             added: self.roll(size * 2) + 1,
             deleted: self.roll(size),
             tool: Tool::ALL.get(iid as usize % 6).copied(),
+            author: Some(format!("builder{}", iid % 9)),
         }
     }
 }

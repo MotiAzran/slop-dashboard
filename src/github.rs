@@ -22,8 +22,8 @@ pub fn fetch_page(
     cursor: Option<&str>,
     details: Details,
 ) -> Result<Page, Problem> {
-    let tools = if details.tools { " body" } else { "" };
-    let query = format!("query={QUERY}{tools}{END}");
+    let extra = details.fields("body", "author { login }");
+    let query = format!("query={QUERY}{extra}{END}");
     let search = format!(
         "search=is:pr is:merged {} merged:{}..{}",
         whose(group),
@@ -74,6 +74,11 @@ struct Node {
     repository: Repository,
     files: Option<Files>,
     body: Option<String>,
+    author: Option<Author>,
+}
+#[derive(Deserialize)]
+struct Author {
+    login: String,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -114,6 +119,7 @@ fn to_mr(node: Node) -> Mr {
         added,
         deleted,
         tool: node.body.as_deref().and_then(credit::detect),
+        author: node.author.map(|a| a.login),
     }
 }
 

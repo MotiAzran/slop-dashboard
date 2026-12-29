@@ -128,6 +128,7 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>, config: Config) -> Exit
 
     let details = Details {
         tools: experiments.ai_factories,
+        authors: false,
     };
     let (refresh, refreshes) = channel();
     let mut refresh = vec![refresh];
@@ -148,6 +149,10 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>, config: Config) -> Exit
         refresh.push(tx);
         let proxy = proxy.clone();
         let history = dir.join("everyone.json");
+        let details = Details {
+            authors: experiments.league,
+            ..details
+        };
         std::thread::spawn(move || {
             let publish = |store: &Store| match serde_json::to_string(store) {
                 Ok(json) => {

@@ -111,6 +111,7 @@ cinema = true
 ai_factories = true
 team = ["my-group"]
 company = ["my-group", "another-group"]
+league = true
 ```
 
 | | |
@@ -122,8 +123,11 @@ company = ["my-group", "another-group"]
 | `cinema` | Replay the day, week or month merge by merge, behind the play button, and save it as a GIF in your home folder. The GIF has dates and totals, but no names of repositories or people. |
 | `ai_factories` | A factory on the roof shows which AI tool made the slop: Claude, Codex, Gemini or a mix. The shares are below the city. |
 | `team`, `company` | Switch the city to everyone's merges in these GitLab groups or GitHub owners. Subgroups like `group/subgroup` work too, and so do single repositories on GitHub. |
+| `league` | Shows who is behind the merges of the team and company cities: whoever merged last in a repository stands on its roof, and the podium button opens this week's standings. |
 
-The team and company cities count merges per repository. They never read who made them. Their data covers the last 40 days and is updated every half hour. The first time, it can take several minutes to arrive.
+The team and company cities count merges per repository. Unless you turn on the league, they never read who made them. Their data covers the last 40 days and is updated every half hour. The first time, it can take several minutes to arrive.
+
+In the league, a district's score is its merges per person. Tourist is for the most repositories, Diplomat for the most districts and Janitor for the most lines deleted on balance. Bots take part too. The logins stay in `everyone.json` on your computer, and turning the league off removes them the next time the app syncs. Turning it on fetches the 40 days again.
 
 The living city asks for your 30 most recently updated open MRs or PRs every two minutes while the window is open, and saves nothing. It only appears in your own city, not on past dates.
 
@@ -154,6 +158,7 @@ To compare with and without, `slop-meter --mock` uses the same settings on made-
 | `src/sync.rs` | when to fetch |
 | `src/credit.rs` | which AI tool a description credits |
 | `src/sites.rs` | open MRs and PRs |
+| `src/league.rs` | the standings |
 | `src/goals.rs` | achievements and skins |
 | `src/stats.rs` | days, weeks and months |
 | `src/cinema.rs` | the replay and the GIF |

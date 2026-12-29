@@ -186,3 +186,12 @@ td:first-child,th:first-child{text-align:left;padding-left:0}
 .shares{margin-right:auto;display:flex;flex-wrap:wrap;gap:4px 14px;color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums}
 .shares span{display:flex;align-items:center;gap:5px;white-space:nowrap}
 .shares svg{width:18px}
+.person{cursor:pointer}
+.person:hover .avatar{transform:translateY(-5px)}
+.districts{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
+.districts div{display:grid;padding:12px 18px;border-radius:10px;background:#171e3d}
+.districts b{font:26px var(--num)}
+.districts small{color:var(--mute)}
+.league td svg{width:22px;height:26px;margin-right:8px;vertical-align:middle}
+.league td:last-child{color:#ffd894}
+.league .selected{background:#253157}

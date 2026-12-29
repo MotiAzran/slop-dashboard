@@ -30,6 +30,8 @@ pub struct Experiments {
     pub cinema: bool,
     /// The sky follows the clock.
     pub day_and_night: bool,
+    /// Shows who merged what in the team and the company.
+    pub league: bool,
     /// Goals, fireworks and building skins.
     pub achievements: bool,
     /// Groups or owners whose merges, by anyone, make up the team's city.

@@ -2,6 +2,7 @@
 
 mod cinema;
 mod factories;
+mod league;
 mod sites;
 
 use std::collections::HashMap;
@@ -12,6 +13,7 @@ use dioxus::prelude::*;
 use crate::city::{Building, COLORS, Car, City, H, Look, Tower, W};
 use crate::forge::{Forge, Problem};
 use crate::goals::{Goal, Goals, Skin};
+use crate::league::latest_authors;
 use crate::setup::{Guide, Step};
 use crate::sites::Site;
 use crate::stats::{Dashboard, Groups, Mr, Period, Row, Summary, full};
@@ -70,6 +72,8 @@ pub struct Extras {
     pub clickable_periods: bool,
     /// The user's open MRs or PRs. Only their own city shows them.
     pub work: Option<Work>,
+    /// Shows who merged what. The user's own city never does.
+    pub league: bool,
     /// Shows the AI tools that the merges credit.
     pub factories: bool,
     /// Offers the replay.
@@ -102,6 +106,8 @@ pub fn Page(
     #[props(default)] onskin: EventHandler<Skin>,
 ) -> Element {
     let mut table = use_signal(|| false);
+    // With the name of who was clicked, if any.
+    let mut standings = use_signal(|| None::<Option<String>>);
     let mut cinema_open = use_signal(|| false);
     let mut goals_open = use_signal(|| false);
     let mut period = use_signal(Period::default);
@@ -110,6 +116,7 @@ pub fn Page(
     let when = d.names.when(period());
     let mut toggle = move |p| period.set(if period() == p { Period::Day } else { p });
     let work = extras.work.filter(|_| extras.scope == Scope::Mine);
+    let league = extras.league && extras.scope != Scope::Mine;
     let guide = problem
         .as_ref()
         .and_then(|p| Guide::new(p, forge, host.as_deref()));
@@ -126,7 +133,7 @@ pub fn Page(
                     div { key: "{i}", class: "burst", style: "left:{x}%;top:{y}%;color:{color};animation-delay:{delay}s" }
                 }
             }
-            Scene { dashboard, period, factories: extras.factories, sites: work.as_ref().map(|w| w.sites.clone()).unwrap_or_default(), daylight: extras.daytime == Some(Daytime::Day), crowd: extras.scope != Scope::Mine, forge, onopen }
+            Scene { dashboard, period, factories: extras.factories, league, onperson: move |name| standings.set(Some(Some(name))), sites: work.as_ref().map(|w| w.sites.clone()).unwrap_or_default(), daylight: extras.daytime == Some(Daytime::Day), crowd: extras.scope != Scope::Mine, forge, onopen }
             if weather == Weather::Fog {
                 div { class: "mist" }
                 div { class: "mist far" }
@@ -187,6 +194,13 @@ pub fn Page(
             if let Some(version) = update {
                 a { href: update::PAGE, "Get Slop Meter {version}" }
             }
+            if league {
+                button { "aria-label": "League", onclick: move |_| standings.set(Some(None)),
+                    svg { view_box: "0 0 18 18",
+                        path { d: "M1.5 15.5v-5h5v-7h5v5h5v7zM6.5 10.5v5M11.5 8.5v7" }
+                    }
+                }
+            }
             if extras.cinema {
                 button { "aria-label": "Cinema", onclick: move |_| cinema_open.set(true),
                     svg { view_box: "0 0 18 18",
@@ -208,6 +222,9 @@ pub fn Page(
                     path { d: "M1.5 7h15M1.5 11.2h15M7 7v8.5" }
                 }
             }
+        }
+        if let Some(selected) = standings().filter(|_| league) {
+            league::Standings { dashboard, selected, onclose: move |_| standings.set(None) }
         }
         if cinema_open() {
             cinema::Cinema { dashboard, initial: period(), onclose: move |_| cinema_open.set(false) }
@@ -371,6 +388,8 @@ fn Scene(
     crowd: ReadSignal<bool>,
     sites: Vec<Site>,
     factories: bool,
+    league: bool,
+    onperson: EventHandler<String>,
     forge: Forge,
     onopen: EventHandler<String>,
 ) -> Element {
@@ -396,19 +415,36 @@ fn Scene(
     } else {
         HashMap::new()
     };
-    // Leaves room for a building site.
+    let people = if league {
+        latest_authors(d.mrs(period()))
+    } else {
+        Default::default()
+    };
+    // Factories and people share a roof, and so do factories and building sites.
     let factory_x = |b: &Building| {
         if site_of(&b.stat.repo).is_some() {
             b.x - 14.0
+        } else if people.contains_key(b.stat.repo.as_str()) {
+            b.x + 9.0
+        } else {
+            b.x
+        }
+    };
+    let person_x = |b: &Building| {
+        if roofs.contains_key(b.stat.repo.as_str()) {
+            b.x - 17.0
         } else {
             b.x
         }
     };
     // How far up names move, to stay clear of what is on the roof.
-    let rise = |repo: &str| match (site_of(repo), roofs.get(repo)) {
+    let rise = |repo: &str| match (
+        site_of(repo),
+        roofs.contains_key(repo) || people.contains_key(repo),
+    ) {
         (Some(_), _) => 32.0,
-        (None, Some(_)) => 18.0,
-        (None, None) => 0.0,
+        (None, true) => 18.0,
+        (None, false) => 0.0,
     };
     let (left, top, width, bottom) = (Tower::X, Tower::TOP, Tower::WIDTH, Tower::BOTTOM);
     rsx! {
@@ -460,6 +496,22 @@ fn Scene(
                                 move |_| onopen.call(path.clone())
                             },
                             {sites::icon(site.state)}
+                        }
+                    }
+                }
+                for b in city.buildings.iter() {
+                    if let Some(name) = people.get(b.stat.repo.as_str()).map(|name| name.to_string()) {
+                        g { key: "{b.stat.repo}", class: "person", transform: "translate({person_x(b):.1} {b.roof_y + 14.0:.1})",
+                            onmouseenter: {
+                                let next = Tip { x: person_x(b), y: b.roof_y - 16.0, text: name.clone() };
+                                move |_| tip.set(Some(next.clone()))
+                            },
+                            onmouseleave: move |_| tip.set(None),
+                            onclick: {
+                                let name = name.clone();
+                                move |_| onperson.call(name.clone())
+                            },
+                            {league::avatar(&name)}
                         }
                     }
                 }
@@ -791,6 +843,7 @@ mod tests {
                 sites: mock::sites(),
                 note: None,
             }),
+            league: true,
             factories: true,
             cinema: true,
             daytime: Some(Daytime::Day),
@@ -804,6 +857,25 @@ mod tests {
         for sign in signs {
             assert!(on.contains(sign), "{sign}");
         }
+    }
+
+    #[test]
+    fn names_of_people_only_show_with_the_league_and_never_in_ones_own_city() {
+        let now: Zoned = "2026-12-22T12:00[UTC]".parse().unwrap();
+        let store = mock::everyone(now.timestamp());
+        let d = Dashboard::of_team(&store.mrs, store.covered_from, &now, None);
+        let shows = |league, scope| {
+            let extras = Extras {
+                league,
+                scope,
+                ..Default::default()
+            };
+            let html = render_with(Forge::GitLab, d.clone(), None, extras);
+            html.contains("aria-label=\"League\"") || html.contains("class=\"person\"")
+        };
+        assert!(shows(true, Scope::Company));
+        assert!(!shows(false, Scope::Company));
+        assert!(!shows(true, Scope::Mine));
     }
 
     #[test]

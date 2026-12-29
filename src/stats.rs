@@ -23,6 +23,9 @@ pub struct Mr {
     /// The AI tool that its description credits, if `Details` asks for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<Tool>,
+    /// The login of who opened it, if `Details` asks for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
 }
 
 impl Mr {
@@ -72,6 +75,11 @@ impl Groups {
         };
         let depth = (0..).find(|d| mrs.is_empty() || splits(*d)).unwrap_or(0);
         Groups::new(mrs, depth)
+    }
+
+    /// The part of a repository's path that names its group.
+    pub fn part_of<'a>(&self, repo: &'a str) -> &'a str {
+        part(repo, self.depth)
     }
 
     pub fn of(&self, repo: &str) -> usize {

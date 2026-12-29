@@ -7,6 +7,7 @@ pub mod forge;
 pub mod github;
 pub mod gitlab;
 pub mod goals;
+pub mod league;
 pub mod location;
 pub mod mock;
 pub mod platform;

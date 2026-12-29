@@ -43,6 +43,7 @@ impl From<String> for Problem {
 pub struct Details {
     /// The AI tools that its description credits.
     pub tools: bool,
+    pub authors: bool,
 }
 
 #[derive(Debug)]
@@ -134,6 +135,24 @@ impl Forge {
             Forge::GitLab => gitlab::fetch_page(host, group, after, before, cursor, details),
             Forge::GitHub => github::fetch_page(group, after, before, cursor, details),
         }
+    }
+}
+
+impl Details {
+    /// The query's extra fields: `description` and `author`, as the forge calls them.
+    pub fn fields(self, description: &str, author: &str) -> String {
+        let mut out = String::new();
+        for field in [
+            self.tools.then_some(description),
+            self.authors.then_some(author),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            out.push(' ');
+            out.push_str(field);
+        }
+        out
     }
 }
 

@@ -55,7 +55,8 @@ impl Store {
     /// Drops the details that aren't wanted anymore.
     pub fn set_source(&mut self, host: &str, groups: &[String], details: Details) {
         let elsewhere = self.host.as_deref().is_some_and(|h| h != host) || self.groups != groups;
-        let lacking = details.tools && !self.details.tools;
+        let lacking =
+            (details.tools && !self.details.tools) || (details.authors && !self.details.authors);
         if elsewhere || lacking {
             *self = Store {
                 rules: RULES,
@@ -67,6 +68,9 @@ impl Store {
         self.details = details;
         if !details.tools {
             self.mrs.iter_mut().for_each(|m| m.tool = None);
+        }
+        if !details.authors {
+            self.mrs.iter_mut().for_each(|m| m.author = None);
         }
     }
 
@@ -129,13 +133,17 @@ mod tests {
     #[test]
     fn details_are_fetched_when_wanted_and_dropped_when_not() {
         let mut store = Store::default();
-        let with = Details { tools: true };
+        let with = Details {
+            tools: true,
+            authors: true,
+        };
         store.set_source("a.example", &[], Details::default());
         store.merge(vec![mr(1, 10, 1)]);
         store.set_source("a.example", &[], with);
         assert!(store.mrs.is_empty());
         let credited = Mr {
             tool: Some(Tool::Codex),
+            author: Some("sam".into()),
             ..mr(1, 10, 1)
         };
         store.merge(vec![credited.clone()]);
