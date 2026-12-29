@@ -1,13 +1,15 @@
 //! The dashboard page. It only depends on its props, so it renders the same outside the desktop window.
 
 mod cinema;
+mod factories;
 mod sites;
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use dioxus::prelude::*;
 
-use crate::city::{COLORS, Car, City, H, Look, Tower, W};
+use crate::city::{Building, COLORS, Car, City, H, Look, Tower, W};
 use crate::forge::{Forge, Problem};
 use crate::goals::{Goal, Goals, Skin};
 use crate::setup::{Guide, Step};
@@ -68,6 +70,8 @@ pub struct Extras {
     pub clickable_periods: bool,
     /// The user's open MRs or PRs. Only their own city shows them.
     pub work: Option<Work>,
+    /// Shows the AI tools that the merges credit.
+    pub factories: bool,
     /// Offers the replay.
     pub cinema: bool,
     pub daytime: Option<Daytime>,
@@ -122,7 +126,7 @@ pub fn Page(
                     div { key: "{i}", class: "burst", style: "left:{x}%;top:{y}%;color:{color};animation-delay:{delay}s" }
                 }
             }
-            Scene { dashboard, period, sites: work.as_ref().map(|w| w.sites.clone()).unwrap_or_default(), daylight: extras.daytime == Some(Daytime::Day), crowd: extras.scope != Scope::Mine, forge, onopen }
+            Scene { dashboard, period, factories: extras.factories, sites: work.as_ref().map(|w| w.sites.clone()).unwrap_or_default(), daylight: extras.daytime == Some(Daytime::Day), crowd: extras.scope != Scope::Mine, forge, onopen }
             if weather == Weather::Fog {
                 div { class: "mist" }
                 div { class: "mist far" }
@@ -174,6 +178,9 @@ pub fn Page(
             }
         }
         footer {
+            if extras.factories {
+                {factories::shares(d.mrs(period()))}
+            }
             if let Some(work) = work {
                 sites::SiteList { work, forge, onopen }
             }
@@ -363,6 +370,7 @@ fn Scene(
     daylight: ReadSignal<bool>,
     crowd: ReadSignal<bool>,
     sites: Vec<Site>,
+    factories: bool,
     forge: Forge,
     onopen: EventHandler<String>,
 ) -> Element {
@@ -383,8 +391,25 @@ fn Scene(
     let when = d.names.when(period());
     // The first one is the most urgent.
     let site_of = |repo: &str| sites.iter().find(|s| s.repo == repo);
+    let roofs = if factories {
+        factories::roofs(d.mrs(period()))
+    } else {
+        HashMap::new()
+    };
+    // Leaves room for a building site.
+    let factory_x = |b: &Building| {
+        if site_of(&b.stat.repo).is_some() {
+            b.x - 14.0
+        } else {
+            b.x
+        }
+    };
     // How far up names move, to stay clear of what is on the roof.
-    let rise = |repo: &str| if site_of(repo).is_some() { 32.0 } else { 0.0 };
+    let rise = |repo: &str| match (site_of(repo), roofs.get(repo)) {
+        (Some(_), _) => 32.0,
+        (None, Some(_)) => 18.0,
+        (None, None) => 0.0,
+    };
     let (left, top, width, bottom) = (Tower::X, Tower::TOP, Tower::WIDTH, Tower::BOTTOM);
     rsx! {
         div { class: "scene",
@@ -417,6 +442,9 @@ fn Scene(
                         path { d: "{b.dark_left.1}", fill: "{b.dark_left.0}" }
                         path { d: "{b.dark_right.1}", fill: "{b.dark_right.0}" }
                         path { d: "{b.lit}", fill: "#ffd894" }
+                        if let Some(tool) = roofs.get(b.stat.repo.as_str()) {
+                            g { transform: "translate({factory_x(b):.1} {b.roof_y + 12.0:.1})", {factories::icon(*tool)} }
+                        }
                     }
                 }
                 for b in city.buildings.iter() {
@@ -749,6 +777,8 @@ mod tests {
             "class=\"clickable\"",
             "aria-label=\"Goals\"",
             "aria-label=\"Cinema\"",
+            "class=\"factory\"",
+            "class=\"shares\"",
             ">Company<",
             "class=\"sites\"",
             "class=\"site\"",
@@ -761,6 +791,7 @@ mod tests {
                 sites: mock::sites(),
                 note: None,
             }),
+            factories: true,
             cinema: true,
             daytime: Some(Daytime::Day),
             scopes: vec![Scope::Mine, Scope::Company],

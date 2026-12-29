@@ -7,7 +7,9 @@ use jiff::civil::Date;
 use jiff::{ToSpan, Zoned, tz::TimeZone};
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+use crate::credit::Tool;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Mr {
     /// The forge's ID for the repository, which stays when it moves or is renamed.
     pub repo_id: String,
@@ -18,6 +20,9 @@ pub struct Mr {
     /// Lines that count as slop; see `forge::count`.
     pub added: u64,
     pub deleted: u64,
+    /// The AI tool that its description credits, if `Details` asks for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<Tool>,
 }
 
 impl Mr {
@@ -366,7 +371,7 @@ mod tests {
             iid: 1,
             merged_at: at(when).timestamp().as_second(),
             added: lines,
-            deleted: 0,
+            ..Default::default()
         }
     }
     fn build(mrs: &[Mr], from: &str) -> Dashboard {

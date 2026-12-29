@@ -225,6 +225,7 @@ mod tests {
             merged_at: now().timestamp().as_second() - 60,
             added: 1_000_000_000_000_000,
             deleted: 1_000_000_000_000_000,
+            ..Default::default()
         };
         let many: Vec<_> = (0..20).map(mr).collect();
         for mrs in [&many[..], &[]] {

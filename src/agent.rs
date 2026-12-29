@@ -17,7 +17,7 @@ use dioxus::desktop::trayicon::{Icon, TrayIcon, TrayIconBuilder};
 use jiff::{Timestamp, Zoned, civil::Date};
 
 use crate::config::Config;
-use crate::forge::Forge;
+use crate::forge::{Details, Forge};
 use crate::stats::{Dashboard, compact, full};
 use crate::store::Store;
 use crate::sync::Plan;
@@ -126,6 +126,9 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>, config: Config) -> Exit
         move |e: MenuEvent| drop(proxy.send_event(Msg::Menu(e.id)))
     }));
 
+    let details = Details {
+        tools: experiments.ai_factories,
+    };
     let (refresh, refreshes) = channel();
     let mut refresh = vec![refresh];
     std::thread::spawn({
@@ -135,7 +138,7 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>, config: Config) -> Exit
             let publish = |store: &Store| publish(store, &proxy);
             match mode {
                 Mode::Mock => mock::run(refreshes, publish),
-                _ => sync::run(Plan::mine(forge), history, refreshes, publish),
+                _ => sync::run(Plan::mine(forge, details), history, refreshes, publish),
             }
         }
     });
@@ -155,7 +158,12 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>, config: Config) -> Exit
             };
             match mode {
                 Mode::Mock => publish(&mock::everyone(Timestamp::now())),
-                _ => sync::run(Plan::groups(forge, groups), history, refreshes, publish),
+                _ => sync::run(
+                    Plan::groups(forge, groups, details),
+                    history,
+                    refreshes,
+                    publish,
+                ),
             }
         });
     }

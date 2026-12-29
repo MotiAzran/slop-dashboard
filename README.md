@@ -108,6 +108,7 @@ day_and_night = true
 achievements = true
 living_city = true
 cinema = true
+ai_factories = true
 team = ["my-group"]
 company = ["my-group", "another-group"]
 ```
@@ -119,11 +120,14 @@ company = ["my-group", "another-group"]
 | `achievements` | Daily and monthly goals, behind the trophy button. Reaching one sets off fireworks, and monthly goals unlock building skins for good. |
 | `living_city` | Your open MRs or PRs stand on the roofs, and in a list below the city: scaffolds are drafts, cranes are open, a light means that checks are running, and flames that they failed. A fire truck comes when they pass again. |
 | `cinema` | Replay the day, week or month merge by merge, behind the play button, and save it as a GIF in your home folder. The GIF has dates and totals, but no names of repositories or people. |
+| `ai_factories` | A factory on the roof shows which AI tool made the slop: Claude, Codex, Gemini or a mix. The shares are below the city. |
 | `team`, `company` | Switch the city to everyone's merges in these GitLab groups or GitHub owners. Subgroups like `group/subgroup` work too, and so do single repositories on GitHub. |
 
 The team and company cities count merges per repository. They never read who made them. Their data covers the last 40 days and is updated every half hour. The first time, it can take several minutes to arrive.
 
 The living city asks for your 30 most recently updated open MRs or PRs every two minutes while the window is open, and saves nothing. It only appears in your own city, not on past dates.
+
+The AI factories go by lines like "Generated with" and "Co-authored-by" in the descriptions of MRs and PRs. Without one, a merge counts as unknown. The app keeps only the name of the tool, not the description. Turning this on fetches the history again.
 
 To compare with and without, `slop-meter --mock` uses the same settings on made-up data and runs next to the real app.
 
@@ -148,6 +152,7 @@ To compare with and without, `slop-meter --mock` uses the same settings on made-
 | `src/weather.rs`, `src/location.rs` | the weather, and where to take it from |
 | `src/setup.rs` | what to do when the tool is missing or not logged in |
 | `src/sync.rs` | when to fetch |
+| `src/credit.rs` | which AI tool a description credits |
 | `src/sites.rs` | open MRs and PRs |
 | `src/goals.rs` | achievements and skins |
 | `src/stats.rs` | days, weeks and months |

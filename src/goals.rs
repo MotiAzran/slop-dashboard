@@ -191,7 +191,7 @@ mod tests {
                     .unwrap()
                     .as_second(),
                 added: *lines,
-                deleted: 0,
+                ..Default::default()
             })
             .collect();
         let mine = Dashboard::new(&mrs, Some(0), &now, None);

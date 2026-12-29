@@ -321,6 +321,7 @@ fn App() -> Element {
         Extras {
             clickable_periods: experiments.clickable_periods,
             work: work(),
+            factories: experiments.ai_factories,
             cinema: experiments.cinema,
             daytime: experiments
                 .day_and_night
