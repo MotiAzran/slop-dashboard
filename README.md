@@ -106,8 +106,8 @@ These features can be turned on and off at the end of `config.toml`. Quit the ap
 achievements = false
 living_city = false
 cinema = false
+day_and_night = false
 clickable_periods = true
-day_and_night = true
 ai_factories = true
 team = ["my-group"]
 company = ["my-group", "another-group"]
@@ -119,8 +119,8 @@ league = true
 | `achievements` | yes | Daily and monthly goals, behind the trophy button. Reaching one sets off fireworks, and monthly goals unlock building skins for good. |
 | `living_city` | yes | Your open MRs or PRs stand on the roofs, and in a list below the city: scaffolds are drafts, cranes are open, a light means that checks are running, and flames that they failed. A fire truck comes when they pass again. |
 | `cinema` | yes | Replay the day, week or month merge by merge, behind the play button, and save it as a GIF in your home folder. The GIF has dates and totals, but no names of repositories or people. |
+| `day_and_night` | yes | The sky follows your clock: dawn from 5:00, day from 7:00, dusk from 17:00, night from 19:00. |
 | `clickable_periods` | no | Click the week or month to see its whole city, and again to go back. |
-| `day_and_night` | no | The sky follows your clock: dawn from 5:00, day from 7:00, dusk from 17:00, night from 19:00. |
 | `ai_factories` | no | A factory on the roof shows which AI tool made the slop: Claude, Codex, Gemini or a mix. The shares are below the city. |
 | `team`, `company` | no | Switch the city to everyone's merges in these GitLab groups or GitHub owners. Subgroups like `group/subgroup` work too, and so do single repositories on GitHub. |
 | `league` | no | Shows who is behind the merges of the team and company cities: whoever merged last in a repository stands on its roof, and the podium button opens this week's standings. |

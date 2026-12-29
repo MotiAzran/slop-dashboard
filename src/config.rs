@@ -47,7 +47,7 @@ impl Default for Experiments {
             living_city: true,
             ai_factories: false,
             cinema: true,
-            day_and_night: false,
+            day_and_night: true,
             league: false,
             achievements: true,
             team: Vec::new(),
@@ -132,13 +132,19 @@ mod tests {
             .collect::<Vec<_>>()
         };
         let default = Experiments::default();
-        assert_eq!(on(&default), ["achievements", "living_city", "cinema"]);
+        assert_eq!(
+            on(&default),
+            ["achievements", "living_city", "cinema", "day_and_night"]
+        );
         assert!(default.groups().is_empty());
-        let off = "[experiments]\nachievements = false\nliving_city = false\ncinema = false";
+        let off = "[experiments]\nachievements = false\nliving_city = false\ncinema = false\nday_and_night = false";
         assert!(on(&parse(off).unwrap()).is_empty());
         let mixed =
             parse("[experiments]\ncinema = false\nleague = true\nteam = [\"mill\"]").unwrap();
-        assert_eq!(on(&mixed), ["achievements", "living_city", "league"]);
+        assert_eq!(
+            on(&mixed),
+            ["achievements", "living_city", "day_and_night", "league"]
+        );
         assert_eq!(mixed.groups(), ["mill"]);
         assert!(parse("[experiments]\nfireworks = true").is_err());
     }
