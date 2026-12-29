@@ -1,5 +1,6 @@
 //! The dashboard page. It only depends on its props, so it renders the same outside the desktop window.
 
+mod cinema;
 mod sites;
 
 use std::time::Duration;
@@ -67,6 +68,8 @@ pub struct Extras {
     pub clickable_periods: bool,
     /// The user's open MRs or PRs. Only their own city shows them.
     pub work: Option<Work>,
+    /// Offers the replay.
+    pub cinema: bool,
     pub daytime: Option<Daytime>,
     /// The ones to choose from. Empty without a choice.
     pub scopes: Vec<Scope>,
@@ -95,6 +98,7 @@ pub fn Page(
     #[props(default)] onskin: EventHandler<Skin>,
 ) -> Element {
     let mut table = use_signal(|| false);
+    let mut cinema_open = use_signal(|| false);
     let mut goals_open = use_signal(|| false);
     let mut period = use_signal(Period::default);
     let d = dashboard.read();
@@ -176,6 +180,14 @@ pub fn Page(
             if let Some(version) = update {
                 a { href: update::PAGE, "Get Slop Meter {version}" }
             }
+            if extras.cinema {
+                button { "aria-label": "Cinema", onclick: move |_| cinema_open.set(true),
+                    svg { view_box: "0 0 18 18",
+                        rect { x: "1.5", y: "3", width: "15", height: "12", rx: "2" }
+                        path { d: "M7.3 6.2v5.6l4.6-2.8z" }
+                    }
+                }
+            }
             if extras.goals.is_some() {
                 button { "aria-label": "Goals", onclick: move |_| goals_open.set(true),
                     svg { view_box: "0 0 18 18",
@@ -189,6 +201,9 @@ pub fn Page(
                     path { d: "M1.5 7h15M1.5 11.2h15M7 7v8.5" }
                 }
             }
+        }
+        if cinema_open() {
+            cinema::Cinema { dashboard, initial: period(), onclose: move |_| cinema_open.set(false) }
         }
         if table() {
             Numbers { dashboard, forge, onclose: move |_| table.set(false) }
@@ -733,6 +748,7 @@ mod tests {
             "class=\"burst\"",
             "class=\"clickable\"",
             "aria-label=\"Goals\"",
+            "aria-label=\"Cinema\"",
             ">Company<",
             "class=\"sites\"",
             "class=\"site\"",
@@ -745,6 +761,7 @@ mod tests {
                 sites: mock::sites(),
                 note: None,
             }),
+            cinema: true,
             daytime: Some(Daytime::Day),
             scopes: vec![Scope::Mine, Scope::Company],
             scope: Scope::Mine,

@@ -107,6 +107,7 @@ clickable_periods = true
 day_and_night = true
 achievements = true
 living_city = true
+cinema = true
 team = ["my-group"]
 company = ["my-group", "another-group"]
 ```
@@ -117,6 +118,7 @@ company = ["my-group", "another-group"]
 | `day_and_night` | The sky follows your clock: dawn from 5:00, day from 7:00, dusk from 17:00, night from 19:00. |
 | `achievements` | Daily and monthly goals, behind the trophy button. Reaching one sets off fireworks, and monthly goals unlock building skins for good. |
 | `living_city` | Your open MRs or PRs stand on the roofs, and in a list below the city: scaffolds are drafts, cranes are open, a light means that checks are running, and flames that they failed. A fire truck comes when they pass again. |
+| `cinema` | Replay the day, week or month merge by merge, behind the play button, and save it as a GIF in your home folder. The GIF has dates and totals, but no names of repositories or people. |
 | `team`, `company` | Switch the city to everyone's merges in these GitLab groups or GitHub owners. Subgroups like `group/subgroup` work too, and so do single repositories on GitHub. |
 
 The team and company cities count merges per repository. They never read who made them. Their data covers the last 40 days and is updated every half hour. The first time, it can take several minutes to arrive.
@@ -149,6 +151,7 @@ To compare with and without, `slop-meter --mock` uses the same settings on made-
 | `src/sites.rs` | open MRs and PRs |
 | `src/goals.rs` | achievements and skins |
 | `src/stats.rs` | days, weeks and months |
+| `src/cinema.rs` | the replay and the GIF |
 | `src/city.rs`, `src/ui.rs`, `src/ui/`, `src/style.css`, `src/idle.js` | the page |
 | `src/agent.rs`, `src/window.rs` | the two processes |
 | `src/update.rs` | the check for a newer version |

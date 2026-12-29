@@ -321,6 +321,7 @@ fn App() -> Element {
         Extras {
             clickable_periods: experiments.clickable_periods,
             work: work(),
+            cinema: experiments.cinema,
             daytime: experiments
                 .day_and_night
                 .then(|| Daytime::at(now.read().hour())),
