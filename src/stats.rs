@@ -1,5 +1,6 @@
 //! Turns the merge history into the numbers on screen.
 
+use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -7,6 +8,7 @@ use jiff::civil::Date;
 use jiff::{ToSpan, Zoned, tz::TimeZone};
 use serde::{Deserialize, Serialize};
 
+use crate::city::COLORS;
 use crate::credit::Tool;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -42,27 +44,30 @@ fn short(repo: &str) -> &str {
     repo.rsplit('/').next().unwrap_or(repo)
 }
 
-/// The three groups with the most merges, and "other" if there are more.
+/// The color of the groups that don't have their own.
+pub const OTHER: usize = 3;
+
+/// The groups with the most merges, and "other" if there are more. Colors are indices into `city::COLORS`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Groups {
-    pub names: Vec<String>,
+    names: Vec<String>,
+    /// Whether some groups have no name here.
+    more: bool,
     /// Which part of a repository's path names its group. 0 is the top-level group or owner.
     depth: usize,
+    /// The color of every repository, when there are too many groups inside a shared one to name them.
+    colors: Option<Arc<HashMap<String, usize>>>,
 }
 
 impl Groups {
-    fn new(mrs: &[Mr], depth: usize) -> Self {
-        let mut merges: HashMap<&str, usize> = HashMap::new();
-        for mr in mrs {
-            *merges.entry(part(&mr.repo, depth)).or_default() += 1;
+    fn new(mrs: &[Mr], depth: usize, most: usize) -> Self {
+        let ranked = by_merges(mrs, |repo| part(repo, depth));
+        Groups {
+            names: ranked.iter().take(most).map(|g| g.to_string()).collect(),
+            more: ranked.len() > most,
+            depth,
+            colors: None,
         }
-        let mut merges: Vec<_> = merges.into_iter().collect();
-        merges.sort_by(|a, b| (b.1, a.0).cmp(&(a.1, b.0)));
-        let mut names: Vec<String> = merges.iter().take(3).map(|g| g.0.into()).collect();
-        if merges.len() > 3 {
-            names.push("other".into());
-        }
-        Groups { names, depth }
     }
 
     /// Goes as deep as it takes to tell the repositories apart.
@@ -74,7 +79,11 @@ impl Groups {
             })
         };
         let depth = (0..).find(|d| mrs.is_empty() || splits(*d)).unwrap_or(0);
-        Groups::new(mrs, depth)
+        let mut out = Groups::new(mrs, depth, 5);
+        if depth > 0 && out.more {
+            out.colors = Some(Arc::new(color_each(&by_merges(mrs, |repo| repo))));
+        }
+        out
     }
 
     /// The part of a repository's path that names its group.
@@ -82,13 +91,76 @@ impl Groups {
         part(repo, self.depth)
     }
 
-    pub fn of(&self, repo: &str) -> usize {
-        let named = self.names.iter().take(3);
-        named
-            .enumerate()
-            .find(|g| g.1 == part(repo, self.depth))
-            .map_or(3, |g| g.0)
+    /// Whether every repository has a color of its own, which some of them share.
+    pub fn is_colorful(&self) -> bool {
+        self.colors.is_some()
     }
+
+    pub fn color(&self, repo: &str) -> usize {
+        if let Some(colors) = &self.colors {
+            return colors.get(repo).copied().unwrap_or(OTHER);
+        }
+        let group = part(repo, self.depth);
+        let named = self.names.iter().position(|name| name == group);
+        named.map_or(OTHER, color_of)
+    }
+
+    /// What `color` tells apart: the repository or its group.
+    pub fn label<'a>(&'a self, repo: &'a str) -> &'a str {
+        if self.is_colorful() {
+            return short(repo);
+        }
+        let group = part(repo, self.depth);
+        if self.names.iter().any(|name| name == group) {
+            group
+        } else {
+            "other"
+        }
+    }
+
+    /// The names of the colors, if each has one.
+    pub fn legend(&self) -> Vec<(&str, usize)> {
+        if self.is_colorful() {
+            return Vec::new();
+        }
+        let named = self.names.iter().enumerate();
+        named
+            .map(|(i, name)| (name.as_str(), color_of(i)))
+            .chain(self.more.then_some(("other", OTHER)))
+            .collect()
+    }
+}
+
+fn color_of(rank: usize) -> usize {
+    if rank < OTHER { rank } else { rank + 1 }
+}
+
+/// The names that `name` gives to the repositories, by how often they were merged to.
+fn by_merges<'a>(mrs: &'a [Mr], name: impl Fn(&'a str) -> &'a str) -> Vec<&'a str> {
+    let mut merges: HashMap<&str, usize> = HashMap::new();
+    for mr in mrs {
+        *merges.entry(name(&mr.repo)).or_default() += 1;
+    }
+    let mut merges: Vec<_> = merges.into_iter().collect();
+    merges.sort_by(|a, b| (b.1, a.0).cmp(&(a.1, b.0)));
+    merges.into_iter().map(|m| m.0).collect()
+}
+
+/// Uses every color once before any repeats. Colors come from the names where possible, so that a new rank rarely changes them.
+fn color_each(ranked: &[&str]) -> HashMap<String, usize> {
+    let mut out = HashMap::new();
+    for round in ranked.chunks(COLORS.len()) {
+        let mut free: Vec<usize> = (0..COLORS.len()).collect();
+        for repo in round {
+            let hash = repo
+                .bytes()
+                .fold(7_usize, |h, b| h.wrapping_mul(31).wrapping_add(b.into()));
+            let wanted = hash % COLORS.len();
+            let i = free.iter().position(|c| *c >= wanted).unwrap_or(0);
+            out.insert(repo.to_string(), free.remove(i));
+        }
+    }
+    out
 }
 
 fn part(repo: &str, depth: usize) -> &str {
@@ -98,7 +170,8 @@ fn part(repo: &str, depth: usize) -> &str {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RepoStat {
     pub repo: String,
-    pub group: usize,
+    /// See `Groups::color`.
+    pub color: usize,
     pub mrs: usize,
     pub lines: u64,
 }
@@ -114,8 +187,6 @@ pub struct Summary {
     pub mrs: usize,
     pub added: u64,
     pub deleted: u64,
-    pub group_mrs: [usize; 4],
-    pub group_lines: [u64; 4],
     /// Most lines first.
     pub repos: Vec<RepoStat>,
 }
@@ -130,12 +201,9 @@ impl Summary {
         for mr in mrs {
             out.added += mr.added;
             out.deleted += mr.deleted;
-            let group = groups.of(&mr.repo);
-            out.group_mrs[group] += 1;
-            out.group_lines[group] += mr.lines();
             let repo = repos.entry(&mr.repo).or_insert_with(|| RepoStat {
                 repo: mr.repo.clone(),
-                group,
+                color: groups.color(&mr.repo),
                 mrs: 0,
                 lines: 0,
             });
@@ -154,6 +222,60 @@ impl Summary {
     pub fn repo(&self, name: &str) -> Option<&RepoStat> {
         self.repos.iter().find(|r| r.repo == name)
     }
+
+    /// Splits a number by what the colors stand for.
+    pub fn slices(&self, groups: &Groups, value: impl Fn(&RepoStat) -> u64) -> Vec<Slice> {
+        if !groups.is_colorful() {
+            let slice = |(label, color): (&str, usize)| Slice {
+                label: label.into(),
+                color: Some(color),
+                value: self
+                    .repos
+                    .iter()
+                    .filter(|r| r.color == color)
+                    .map(&value)
+                    .sum(),
+            };
+            let all = groups.legend().into_iter().map(slice);
+            return all.filter(|s| s.value > 0).collect();
+        }
+        let mut all: Vec<Slice> = self
+            .repos
+            .iter()
+            .map(|r| Slice {
+                label: r.name().into(),
+                color: Some(r.color),
+                value: value(r),
+            })
+            .filter(|s| s.value > 0)
+            .collect();
+        all.sort_by_key(|s| Reverse(s.value));
+        let total: u64 = all.iter().map(|s| s.value).sum();
+        let wide = all.partition_point(|s| s.value * 100 >= total);
+        let rest = all.split_off(wide);
+        for i in 1..all.len() {
+            let differs = |j: &usize| all[*j].color != all[i - 1].color;
+            if let Some(j) = (i..all.len()).find(differs) {
+                all[i..=j].rotate_right(1);
+            }
+        }
+        if !rest.is_empty() {
+            all.push(Slice {
+                label: format!("{} more", rest.len()),
+                color: None,
+                value: rest.iter().map(|s| s.value).sum(),
+            });
+        }
+        all
+    }
+}
+
+/// A part of a bar. Without a color, it stands for everything below one percent.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Slice {
+    pub label: String,
+    pub color: Option<usize>,
+    pub value: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -243,7 +365,7 @@ impl Dashboard {
     /// `mrs` must be sorted by merge time and complete from `covered_from` on.
     /// Without a `date`, it shows today.
     pub fn new(mrs: &[Mr], covered_from: Option<i64>, now: &Zoned, date: Option<Date>) -> Self {
-        Self::build(mrs, Groups::new(mrs, 0), covered_from, now, date)
+        Self::build(mrs, Groups::new(mrs, 0, 3), covered_from, now, date)
     }
 
     /// Like `new`, for merges that may all be inside one group. Its repositories or subgroups get the colors then.
@@ -367,6 +489,8 @@ pub fn full(n: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
 
     fn at(s: &str) -> Zoned {
@@ -405,7 +529,13 @@ mod tests {
         assert_eq!(d.day.lines(), 100_000);
         assert_eq!(d.week.lines(), 111_000);
         assert_eq!(d.month.lines(), 111_110);
-        assert_eq!(d.week.group_mrs, [0, 2, 1, 0]);
+        let week: Vec<_> = d
+            .week
+            .slices(&d.groups, |r| r.mrs as u64)
+            .into_iter()
+            .map(|s| (s.label, s.value))
+            .collect();
+        assert_eq!(week, [("port".into(), 2), ("park".into(), 1)]);
         assert_eq!(d.months[1].summary.lines(), 1);
     }
 
@@ -461,10 +591,17 @@ mod tests {
     fn the_busiest_groups_get_their_own_colors() {
         let day = "2026-12-22T01:00";
         let mrs = ["a/x", "b/x", "b/y", "c/x", "c/x/y", "d/x"].map(|repo| mr(repo, day, 1));
-        let groups = Groups::new(&mrs, 0);
-        assert_eq!(groups.names, ["b", "c", "a", "other"]);
-        assert_eq!([groups.of("c/z"), groups.of("d/x")], [1, 3]);
-        assert_eq!(Groups::new(&mrs[..3], 0).names, ["b", "a"]);
+        let groups = Groups::new(&mrs, 0, 3);
+        assert_eq!(
+            groups.legend(),
+            [("b", 0), ("c", 1), ("a", 2), ("other", OTHER)]
+        );
+        assert_eq!([groups.color("c/z"), groups.color("d/x")], [1, OTHER]);
+        assert_eq!(groups.label("d/x"), "other");
+        let more = Groups::new(&mrs, 0, 5);
+        assert_eq!(more.legend(), [("b", 0), ("c", 1), ("a", 2), ("d", 4)]);
+        assert_eq!(more.color("d/x"), 4);
+        assert_eq!(Groups::new(&mrs[..3], 0, 3).names, ["b", "a"]);
     }
 
     #[test]
@@ -475,11 +612,40 @@ mod tests {
         };
         let inside = groups(&["a/x", "a/x", "a/y"]);
         assert_eq!(inside.names, ["x", "y"]);
-        assert_eq!([inside.of("a/y"), inside.of("a/z")], [1, 3]);
+        assert_eq!([inside.color("a/y"), inside.color("a/z")], [1, OTHER]);
         assert_eq!(groups(&["a/x", "b/x"]).names, ["a", "b"]);
         assert_eq!(groups(&["a/s/x", "a/s/y"]).names, ["x", "y"]);
         assert_eq!(groups(&["a/x"]).names, ["x"]);
         assert!(groups(&[]).names.is_empty());
+        let few = ["a/1", "a/2", "a/3", "a/4", "a/5"];
+        assert!(!groups(&few).is_colorful());
+        assert!(!groups(&["a/x", "b/x", "c/x", "d/x", "e/x", "f/x"]).is_colorful());
+    }
+
+    #[test]
+    fn many_repositories_in_one_group_all_get_a_color() {
+        // The first repositories have the most merges.
+        let mrs: Vec<Mr> = (0..24)
+            .flat_map(|i| (i..24).map(move |_| format!("mill/r{i}")))
+            .map(|repo| mr(&repo, "2026-12-22T01:00", 1))
+            .collect();
+        let d = Dashboard::of_team(&mrs, None, &at("2026-12-22T10:44"), None);
+        assert!(d.groups.is_colorful() && d.groups.legend().is_empty());
+        for round in [0..10, 10..20] {
+            let colors: HashSet<_> = round
+                .map(|i| d.groups.color(&format!("mill/r{i}")))
+                .collect();
+            assert_eq!(colors.len(), COLORS.len());
+        }
+        // The last two have 2 and 1 of the 300 merges.
+        let slices = d.day.slices(&d.groups, |r| r.mrs as u64);
+        assert_eq!((slices.len(), slices[0].label.as_str()), (23, "r0"));
+        assert_eq!(
+            (slices[22].label.as_str(), slices[22].color),
+            ("2 more", None)
+        );
+        assert!(slices.windows(2).all(|s| s[0].color != s[1].color));
+        assert_eq!(slices.iter().map(|s| s.value).sum::<u64>(), 300);
     }
 
     #[test]

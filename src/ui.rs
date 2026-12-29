@@ -16,7 +16,7 @@ use crate::goals::{Goal, Goals, Skin};
 use crate::league::latest_authors;
 use crate::setup::{Guide, Step};
 use crate::sites::Site;
-use crate::stats::{Dashboard, Groups, Mr, Period, Row, Summary, full};
+use crate::stats::{Dashboard, Groups, Mr, Period, Row, Slice, Summary, full};
 use crate::update;
 use crate::weather::{Daytime, Weather};
 
@@ -170,8 +170,8 @@ pub fn Page(
         }
         main {
             div { class: "legend",
-                for (name , color) in d.groups.names.iter().zip(COLORS) {
-                    span { i { style: "background:{color}" } "{name}" }
+                for (name , color) in d.groups.legend() {
+                    span { i { style: "background:{COLORS[color]}" } "{name}" }
                 }
                 if let Some(Problem::Other(message)) = problem {
                     strong { "{message}" }
@@ -340,7 +340,7 @@ fn Ticker(value: ReadSignal<u64>) -> Element {
 /// A lit window of the tower.
 struct Lit {
     key: String,
-    group: usize,
+    color: usize,
     tip: String,
     /// The path of its merge, if it stands for a single one.
     path: Option<String>,
@@ -352,26 +352,31 @@ fn lit_windows(mrs: &[Mr], groups: &Groups, forge: Forge) -> Vec<Lit> {
     if mrs.len() <= MOST {
         let single = |mr: &Mr| Lit {
             key: format!("{}!{}", mr.repo, mr.iid),
-            group: groups.of(&mr.repo),
+            color: groups.color(&mr.repo),
             tip: mr.name(),
             path: Some(forge.mr_path(&mr.repo, mr.iid)),
         };
         return mrs.iter().map(single).collect();
     }
     let each = mrs.len().div_ceil(MOST);
-    let mut counts = [0; 4];
+    let mut counts: Vec<(&str, usize, usize)> = Vec::new();
     for mr in mrs {
-        counts[groups.of(&mr.repo)] += 1;
+        let label = groups.label(&mr.repo);
+        match counts.iter_mut().find(|c| c.0 == label) {
+            Some(count) => count.2 += 1,
+            None => counts.push((label, groups.color(&mr.repo), 1)),
+        }
     }
+    counts.sort_by_key(|c| (std::cmp::Reverse(c.2), c.0));
     let mut out = Vec::new();
-    for (group, count) in counts.into_iter().enumerate() {
+    for (label, color, count) in counts {
         for start in (0..count).step_by(each) {
             let n = each.min(count - start);
             let plural = if n == 1 { "" } else { "s" };
             out.push(Lit {
-                key: format!("{group} {start}"),
-                group,
-                tip: format!("{n} {}{plural} in {}", forge.noun(), groups.names[group]),
+                key: format!("{label} {start}"),
+                color,
+                tip: format!("{n} {}{plural} in {label}", forge.noun()),
                 path: None,
             });
         }
@@ -420,6 +425,7 @@ fn Scene(
         let look = Look {
             crowded: crowd() || period() != Period::Day,
             mixed: d.is_one_group(),
+            varied: d.groups.is_colorful(),
             daylight: daylight(),
         };
         City::new(d.summary(period()), look)
@@ -485,7 +491,7 @@ fn Scene(
                 for b in city.buildings.iter() {
                     // Buildings in front cover the crane too.
                     g { key: "{b.stat.repo}",
-                        g { class: "building", style: "--color:{COLORS[b.stat.group]}",
+                        g { class: "building", style: "--color:{COLORS[b.stat.color]}",
                             onmouseenter: {
                                 let unnamed = b.label.is_none();
                                 let next = unnamed.then(|| Tip { x: b.x, y: b.roof_y, text: b.stat.name().into() });
@@ -562,8 +568,8 @@ fn Scene(
                             let path = w.path.clone();
                             move |_| if let Some(path) = &path { onopen.call(path.clone()) }
                         },
-                        rect { x: "{c.x - 3.0:.1}", y: "{c.y - 3.0:.1}", width: "{c.w + 6.0:.1}", height: "{c.h + 6.0:.1}", rx: "5", fill: COLORS[w.group], opacity: "0.22" }
-                        rect { class: "pane", style: "--fill:{COLORS[w.group]}", x: "{c.x:.1}", y: "{c.y:.1}", width: "{c.w:.1}", height: "{c.h:.1}", rx: "3", fill: COLORS[w.group] }
+                        rect { x: "{c.x - 3.0:.1}", y: "{c.y - 3.0:.1}", width: "{c.w + 6.0:.1}", height: "{c.h + 6.0:.1}", rx: "5", fill: COLORS[w.color], opacity: "0.22" }
+                        rect { class: "pane", style: "--fill:{COLORS[w.color]}", x: "{c.x:.1}", y: "{c.y:.1}", width: "{c.w:.1}", height: "{c.h:.1}", rx: "3", fill: COLORS[w.color] }
                         rect { x: "{c.x + 2.0:.1}", y: "{c.y + 2.0:.1}", width: "{(c.w - 4.0).max(0.0):.1}", height: "{c.h * 0.3:.1}", rx: "2", fill: "#fff", opacity: "0.25" }
                     }
                 }
@@ -593,7 +599,10 @@ fn car_style(car: &Car) -> String {
     )
 }
 
-/// Each bar splits its number by group. `pressed` is only set if the card can be clicked.
+/// The color of what is too small for its own slice of a bar.
+const REST: &str = "#6c7596";
+
+/// Each bar splits its number by what the colors stand for. `pressed` is only set if the card can be clicked.
 #[component]
 fn Card(
     title: String,
@@ -619,19 +628,19 @@ fn Card(
                     "{title}"
                 }
             }
-            Bar { value: now.mrs as u64, label: merged(forge, now.mrs), parts: now.group_mrs.map(|n| n as u64), groups: groups.clone() }
-            Bar { value: lines, label: lines_label, parts: now.group_lines, groups }
+            Bar { value: now.mrs as u64, label: merged(forge, now.mrs), slices: now.slices(&groups, |r| r.mrs as u64) }
+            Bar { value: lines, label: lines_label, slices: now.slices(&groups, |r| r.lines) }
         }
     }
 }
 
 #[component]
-fn Bar(value: u64, label: String, parts: [u64; 4], groups: Groups) -> Element {
+fn Bar(value: u64, label: String, slices: Vec<Slice>) -> Element {
     rsx! {
         p { class: "value", b { {full(value)} } " {label}" }
         div { class: "bar",
-            for (i , part) in parts.iter().enumerate().filter(|p| *p.1 > 0) {
-                i { key: "{i}", style: "flex-grow:{part};background:{COLORS[i]}", span { "{groups.names[i]} {full(*part)}" } }
+            for (i , s) in slices.iter().enumerate() {
+                i { key: "{i}", style: "flex-grow:{s.value};background:{s.color.map_or(REST, |c| COLORS[c])}", span { "{s.label} {full(s.value)}" } }
             }
         }
     }
@@ -830,10 +839,10 @@ mod tests {
             html.matches("class=\"building\"").count(),
             d.day.repos.len()
         );
-        let week = d.week.group_mrs[0] as u64;
+        let week = d.week.slices(&d.groups, |r| r.mrs as u64)[0].value;
         assert!(html.contains(&format!(
             "<span>{} {}</span>",
-            d.groups.names[0],
+            d.groups.legend()[0].0,
             full(week)
         )));
     }

@@ -125,6 +125,8 @@ league = true
 | `team`, `company` | no | Switch the city to everyone's merges in these GitLab groups or GitHub owners. Subgroups like `group/subgroup` work too, and so do single repositories on GitHub. |
 | `league` | no | Shows who is behind the merges of the team and company cities: whoever merged last in a repository stands on its roof, and the podium button opens this week's standings. |
 
+When everything is inside one group, every repository gets a color. With more than ten, colors repeat, but never next to each other.
+
 The team and company cities count merges per repository. Unless you turn on the league, they never read who made them. Their data covers the last 40 days and is updated every half hour. The first time, it can take several minutes to arrive.
 
 In the league, a district's score is its merges per person. Tourist is for the most repositories, Diplomat for the most districts and Janitor for the most lines deleted on balance. Bots take part too. The logins stay in `everyone.json` on your computer, and turning the league off removes them the next time the app syncs. Turning it on fetches the 40 days again.

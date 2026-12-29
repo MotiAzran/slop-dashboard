@@ -8,35 +8,39 @@ use std::path::PathBuf;
 use font8x8::{BASIC_FONTS, UnicodeFonts};
 use jiff::{Timestamp, tz::TimeZone};
 
+use crate::city::RGB;
 use crate::stats::{Dashboard, Period};
 use crate::weather::Daytime;
 
 pub const WIDTH: usize = 600;
 pub const HEIGHT: usize = 260;
-pub const PALETTE: [[u8; 3]; 12] = [
-    [10, 13, 28],
-    [48, 51, 99],
-    [50, 128, 177],
-    [149, 77, 109],
-    [213, 81, 129],
-    [57, 135, 229],
-    [201, 133, 0],
-    [25, 158, 112],
-    [255, 216, 148],
-    [236, 234, 246],
-    [25, 32, 61],
-    [122, 213, 200],
-];
+/// The colors below, then those of the city.
+pub const PALETTE: [[u8; 3]; CITY + RGB.len()] = {
+    let mut out = [[0; 3]; CITY + RGB.len()];
+    out[NIGHT] = [10, 13, 28];
+    out[HILLS] = [48, 51, 99];
+    out[DAY] = [50, 128, 177];
+    out[DUSK] = [149, 77, 109];
+    out[LAMP] = [255, 216, 148];
+    out[WHITE] = [236, 234, 246];
+    out[WALL] = [25, 32, 61];
+    out[PROGRESS] = [122, 213, 200];
+    let mut i = 0;
+    while i < RGB.len() {
+        out[CITY + i] = RGB[i];
+        i += 1;
+    }
+    out
+};
 const NIGHT: usize = 0;
 const HILLS: usize = 1;
 const DAY: usize = 2;
 const DUSK: usize = 3;
-/// The first of the four group colors.
-const GROUPS: usize = 4;
-const LAMP: usize = 8;
-const WHITE: usize = 9;
-const WALL: usize = 10;
-const PROGRESS: usize = 11;
+const LAMP: usize = 4;
+const WHITE: usize = 5;
+const WALL: usize = 6;
+const PROGRESS: usize = 7;
+const CITY: usize = 8;
 
 const GROUND: usize = 220;
 /// Repositories that get a building.
@@ -82,7 +86,7 @@ pub fn frame(d: &Dashboard, period: Period, count: usize) -> Vec<Block> {
     for (i, repo) in total.repos.iter().take(LOTS).enumerate() {
         if let Some(lines) = lines.get(repo.repo.as_str()) {
             let height = 14 + (142.0 * (*lines as f64).ln_1p() / most.ln_1p()) as usize;
-            building(&mut out, i, height, GROUPS + repo.group);
+            building(&mut out, i, height, CITY + repo.color);
         }
     }
 
