@@ -175,3 +175,7 @@ To compare with and without, `slop-meter --mock` uses the same settings on made-
 - `cargo run -- --mock` runs the app on made-up data, without a network. Something merges every 10 seconds.
 - `cargo run --example render -- page.html` writes the page as static HTML with the same made-up data. Add a `history.json` to use real data, and a date for another day.
 - `SLOP_METER_DATA_DIR` moves the data folder.
+
+## License
+
+[MIT](LICENSE)
