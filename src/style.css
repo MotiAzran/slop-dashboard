@@ -190,11 +190,14 @@ td:first-child,th:first-child{text-align:left;padding-left:0}
 @media(prefers-reduced-motion:no-preference){
 .flame{animation:flicker .4s infinite alternate;transform-box:fill-box;transform-origin:bottom}
 .signal{animation:signal .75s infinite alternate}
-.hook{animation:hoist 3s infinite alternate;transform-box:fill-box;transform-origin:top}
+.cable{animation:reel 3s infinite alternate;transform-box:fill-box;transform-origin:top}
+.load{animation:hoist 3s infinite alternate}
 }
 @keyframes flicker{to{transform:scale(.88,1.15) skewX(7deg)}}
 @keyframes signal{to{opacity:.2}}
-@keyframes hoist{to{transform:scaleY(.45)}}
+/* The cable is 22 long. */
+@keyframes reel{to{transform:scaleY(.5)}}
+@keyframes hoist{to{transform:translateY(-11px)}}
 .cinema svg,.cinema input{display:block;width:100%;margin:14px 0;accent-color:#7ad5c8}
 .cinema p{margin-top:12px;color:var(--mute)}
 .shares{margin-right:auto;display:flex;flex-wrap:wrap;gap:4px 14px;color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums}

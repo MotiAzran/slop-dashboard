@@ -31,6 +31,11 @@ pub enum State {
 }
 
 impl State {
+    /// Whether it is under construction, with nothing wrong.
+    pub fn has_crane(self) -> bool {
+        matches!(self, State::Open | State::Running | State::Retrying)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             State::Failed => "Checks failed",

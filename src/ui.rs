@@ -379,6 +379,27 @@ fn lit_windows(mrs: &[Mr], groups: &Groups, forge: Forge) -> Vec<Lit> {
     out
 }
 
+/// An open MR or PR in the city. `at` is where its pop-up points.
+#[component]
+fn Marker(
+    site: Site,
+    forge: Forge,
+    at: (f64, f64),
+    tip: Signal<Option<Tip>>,
+    onopen: EventHandler<String>,
+    children: Element,
+) -> Element {
+    let text = format!("{} · {}", site.name(), site.state.label());
+    rsx! {
+        g { class: "site",
+            onmouseenter: move |_| tip.set(Some(Tip { x: at.0, y: at.1, text: text.clone() })),
+            onmouseleave: move |_| tip.set(None),
+            onclick: move |_| onopen.call(site.path(forge)),
+            {children}
+        }
+    }
+}
+
 /// `crowd` means that it shows the merges of more than one person.
 #[component]
 fn Scene(
@@ -442,6 +463,7 @@ fn Scene(
         site_of(repo),
         roofs.contains_key(repo) || people.contains_key(repo),
     ) {
+        (Some(site), _) if site.state.has_crane() => 24.0,
         (Some(_), _) => 32.0,
         (None, true) => 18.0,
         (None, false) => 0.0,
@@ -461,41 +483,40 @@ fn Scene(
             svg { view_box: "0 0 {W} {H}", role: "img", "aria-label": "Repositories and {merged(forge, 0)} {when}.",
                 onmouseleave: move |_| tip.set(None),
                 for b in city.buildings.iter() {
-                    g { key: "{b.stat.repo}", class: "building", style: "--color:{COLORS[b.stat.group]}",
-                        onmouseenter: {
-                            let unnamed = b.label.is_none();
-                            let next = unnamed.then(|| Tip { x: b.x, y: b.roof_y, text: b.stat.name().into() });
-                            move |_| tip.set(next.clone())
-                        },
-                        onmouseleave: move |_| tip.set(None),
-                        onclick: {
-                            let path = b.stat.repo.clone();
-                            move |_| onopen.call(path.clone())
-                        },
-                        for (n , (fill , points)) in b.faces.iter().enumerate() {
-                            polygon { key: "{n}", class: if n == 2 { "roof" } else { "wall" }, style: "--fill:{fill}", points: "{points}", fill: "{fill}" }
+                    // Buildings in front cover the crane too.
+                    g { key: "{b.stat.repo}",
+                        g { class: "building", style: "--color:{COLORS[b.stat.group]}",
+                            onmouseenter: {
+                                let unnamed = b.label.is_none();
+                                let next = unnamed.then(|| Tip { x: b.x, y: b.roof_y, text: b.stat.name().into() });
+                                move |_| tip.set(next.clone())
+                            },
+                            onmouseleave: move |_| tip.set(None),
+                            onclick: {
+                                let path = b.stat.repo.clone();
+                                move |_| onopen.call(path.clone())
+                            },
+                            for (n , (fill , points)) in b.faces.iter().enumerate() {
+                                polygon { key: "{n}", class: if n == 2 { "roof" } else { "wall" }, style: "--fill:{fill}", points: "{points}", fill: "{fill}" }
+                            }
+                            path { d: "{b.dark_left.1}", fill: "{b.dark_left.0}" }
+                            path { d: "{b.dark_right.1}", fill: "{b.dark_right.0}" }
+                            path { d: "{b.lit}", fill: "#ffd894" }
+                            if let Some(tool) = roofs.get(b.stat.repo.as_str()) {
+                                g { transform: "translate({factory_x(b):.1} {b.roof_y + 12.0:.1})", {factories::icon(*tool)} }
+                            }
                         }
-                        path { d: "{b.dark_left.1}", fill: "{b.dark_left.0}" }
-                        path { d: "{b.dark_right.1}", fill: "{b.dark_right.0}" }
-                        path { d: "{b.lit}", fill: "#ffd894" }
-                        if let Some(tool) = roofs.get(b.stat.repo.as_str()) {
-                            g { transform: "translate({factory_x(b):.1} {b.roof_y + 12.0:.1})", {factories::icon(*tool)} }
+                        if let Some(site) = site_of(&b.stat.repo).filter(|s| s.state.has_crane()) {
+                            g { transform: "translate({b.x + b.half:.1} {b.roof_y + b.half / 2.0:.1})",
+                                Marker { site: site.clone(), forge, at: (b.x + b.half - 10.0, b.roof_y + b.half / 2.0 - 42.0), tip, onopen, {sites::crane(site.state)} }
+                            }
                         }
                     }
                 }
                 for b in city.buildings.iter() {
-                    if let Some(site) = site_of(&b.stat.repo) {
-                        g { key: "{b.stat.repo}", class: "site", transform: "translate({b.x + 18.0:.1} {b.roof_y + 12.0:.1})",
-                            onmouseenter: {
-                                let next = Tip { x: b.x + 18.0, y: b.roof_y - 30.0, text: format!("{} · {}", site.name(), site.state.label()) };
-                                move |_| tip.set(Some(next.clone()))
-                            },
-                            onmouseleave: move |_| tip.set(None),
-                            onclick: {
-                                let path = site.path(forge);
-                                move |_| onopen.call(path.clone())
-                            },
-                            {sites::icon(site.state)}
+                    if let Some(site) = site_of(&b.stat.repo).filter(|s| !s.state.has_crane()) {
+                        g { key: "{b.stat.repo}", transform: "translate({b.x + 18.0:.1} {b.roof_y + 12.0:.1})",
+                            Marker { site: site.clone(), forge, at: (b.x + 18.0, b.roof_y - 30.0), tip, onopen, {sites::icon(site.state)} }
                         }
                     }
                 }

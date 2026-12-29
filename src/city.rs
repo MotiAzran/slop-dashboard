@@ -49,7 +49,10 @@ fn polygon(points: &[Point]) -> String {
 pub struct Building {
     pub stat: RepoStat,
     pub x: f64,
+    /// The top of the roof, which is its back corner.
     pub roof_y: f64,
+    /// Half of the roof's width. Its height is half as much.
+    pub half: f64,
     /// Fill and corner points of the left wall, right wall and roof.
     pub faces: [(String, String); 3],
     pub dark_left: (String, String),
@@ -232,6 +235,7 @@ fn building(stat: &RepoStat, daylight: bool, x: f64, y: f64, half: f64, h: f64) 
         stat: stat.clone(),
         x,
         roof_y: y - q - h,
+        half,
         faces: [
             (
                 mix(color, left, NIGHT),

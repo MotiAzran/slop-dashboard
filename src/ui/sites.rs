@@ -13,6 +13,29 @@ pub struct Work {
     pub note: Option<&'static str>,
 }
 
+/// Hangs on the right wall of a building, whose roof has its right corner on the origin.
+pub(super) fn crane(state: State) -> Element {
+    rsx! {
+        // Easier to point at than the thin lines.
+        path { fill: "transparent", d: "M-32-46L22-14V26H1V-5H-32Z" }
+        path { stroke: "#c98a2e", stroke_width: "2", d: "M0 5H6M0 19H6" }
+        path { stroke: "#ffbe52", stroke_width: "1.4", fill: "none", d: "M5 25V-8M10 25V-8M5 25L10 19L5 13L10 7L5 1L10-5" }
+        path { stroke: "#c98a2e", stroke_width: "1.2", fill: "none", d: "M10-9L15-25L18-9M15-25L-24-42" }
+        path { stroke: "#ffbe52", stroke_width: "1.4", fill: "none", d: "M4-10L-24-42L9-10M4-10V-14L0-14.6M-2-17V-21.5L-6-21.5M-8-24V-28.5L-12-28.5" }
+        path { stroke: "#ffbe52", stroke_width: "2.6", d: "M2-9H20" }
+        path { fill: "#8d92b5", d: "M14-8h7v7h-7Z" }
+        path { fill: "#eceaf6", d: "M0-16h5v6h-5Z" }
+        path { class: "cable", stroke: "#d7dcf2", stroke_width: "1.2", d: "M-24-42V-20" }
+        g { class: "load",
+            path { stroke: "#d7dcf2", stroke_width: "1.2", fill: "none", d: "M-30-14L-24-20L-18-14" }
+            path { fill: "#ff905b", d: "M-30-14h12v7h-12Z" }
+        }
+        if state != State::Open {
+            circle { class: "signal", cx: "-24", cy: "-42", r: "3.6", fill: "#fff675" }
+        }
+    }
+}
+
 /// Stands on the origin, about 45 high.
 pub(super) fn icon(state: State) -> Element {
     rsx! {
@@ -33,10 +56,9 @@ pub(super) fn icon(state: State) -> Element {
                 path { stroke: "#e2ad63", stroke_width: "3", fill: "none", d: "M-12 0V-24H12V0M-12-12H12M-12 0L12-24M-12-24L12 0" }
             },
             State::Open | State::Running | State::Retrying => rsx! {
-                path { stroke: "#ffbe52", stroke_width: "3", fill: "none", d: "M-6 0V-34H0V0M-6-34L0-23L-6-12L0 0M-17-29H20L-3-38L-17-29" }
-                path { class: "hook", stroke: "#ffe3a6", stroke_width: "2", fill: "none", d: "M16-29V-10q0 6-5 2" }
-                if state != State::Open {
-                    circle { class: "signal", cx: "-3", cy: "-39", r: "5", fill: "#fff675" }
+                g { transform: "translate(4 -15) scale(.76)",
+                    path { stroke: "#8d92b5", stroke_width: "3", d: "M0 26H15" }
+                    {crane(state)}
                 }
             },
         }
