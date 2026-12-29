@@ -1,5 +1,7 @@
 //! The dashboard page. It only depends on its props, so it renders the same outside the desktop window.
 
+mod sites;
+
 use std::time::Duration;
 
 use dioxus::prelude::*;
@@ -8,9 +10,12 @@ use crate::city::{COLORS, Car, City, H, Look, Tower, W};
 use crate::forge::{Forge, Problem};
 use crate::goals::{Goal, Goals, Skin};
 use crate::setup::{Guide, Step};
+use crate::sites::Site;
 use crate::stats::{Dashboard, Groups, Mr, Period, Row, Summary, full};
 use crate::update;
 use crate::weather::{Daytime, Weather};
+
+pub use sites::Work;
 
 pub const CSS: &str = include_str!("style.css");
 /// Gives the document the class `idle` while nobody uses the window.
@@ -60,6 +65,8 @@ impl Scope {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Extras {
     pub clickable_periods: bool,
+    /// The user's open MRs or PRs. Only their own city shows them.
+    pub work: Option<Work>,
     pub daytime: Option<Daytime>,
     /// The ones to choose from. Empty without a choice.
     pub scopes: Vec<Scope>,
@@ -94,6 +101,7 @@ pub fn Page(
     let shown = d.summary(period());
     let when = d.names.when(period());
     let mut toggle = move |p| period.set(if period() == p { Period::Day } else { p });
+    let work = extras.work.filter(|_| extras.scope == Scope::Mine);
     let guide = problem
         .as_ref()
         .and_then(|p| Guide::new(p, forge, host.as_deref()));
@@ -110,7 +118,7 @@ pub fn Page(
                     div { key: "{i}", class: "burst", style: "left:{x}%;top:{y}%;color:{color};animation-delay:{delay}s" }
                 }
             }
-            Scene { dashboard, period, daylight: extras.daytime == Some(Daytime::Day), crowd: extras.scope != Scope::Mine, forge, onopen }
+            Scene { dashboard, period, sites: work.as_ref().map(|w| w.sites.clone()).unwrap_or_default(), daylight: extras.daytime == Some(Daytime::Day), crowd: extras.scope != Scope::Mine, forge, onopen }
             if weather == Weather::Fog {
                 div { class: "mist" }
                 div { class: "mist far" }
@@ -162,6 +170,9 @@ pub fn Page(
             }
         }
         footer {
+            if let Some(work) = work {
+                sites::SiteList { work, forge, onopen }
+            }
             if let Some(version) = update {
                 a { href: update::PAGE, "Get Slop Meter {version}" }
             }
@@ -336,6 +347,7 @@ fn Scene(
     period: ReadSignal<Period>,
     daylight: ReadSignal<bool>,
     crowd: ReadSignal<bool>,
+    sites: Vec<Site>,
     forge: Forge,
     onopen: EventHandler<String>,
 ) -> Element {
@@ -354,6 +366,10 @@ fn Scene(
     let lit = lit_windows(d.mrs(period()), &d.groups, forge);
     let tower = Tower::new(lit.len());
     let when = d.names.when(period());
+    // The first one is the most urgent.
+    let site_of = |repo: &str| sites.iter().find(|s| s.repo == repo);
+    // How far up names move, to stay clear of what is on the roof.
+    let rise = |repo: &str| if site_of(repo).is_some() { 32.0 } else { 0.0 };
     let (left, top, width, bottom) = (Tower::X, Tower::TOP, Tower::WIDTH, Tower::BOTTOM);
     rsx! {
         div { class: "scene",
@@ -389,8 +405,24 @@ fn Scene(
                     }
                 }
                 for b in city.buildings.iter() {
+                    if let Some(site) = site_of(&b.stat.repo) {
+                        g { key: "{b.stat.repo}", class: "site", transform: "translate({b.x + 18.0:.1} {b.roof_y + 12.0:.1})",
+                            onmouseenter: {
+                                let next = Tip { x: b.x + 18.0, y: b.roof_y - 30.0, text: format!("{} · {}", site.name(), site.state.label()) };
+                                move |_| tip.set(Some(next.clone()))
+                            },
+                            onmouseleave: move |_| tip.set(None),
+                            onclick: {
+                                let path = site.path(forge);
+                                move |_| onopen.call(path.clone())
+                            },
+                            {sites::icon(site.state)}
+                        }
+                    }
+                }
+                for b in city.buildings.iter() {
                     if let Some(y) = b.label {
-                        text { key: "{b.stat.repo}", class: "name", x: "{b.x:.1}", y: "{y:.1}", {b.stat.name()} }
+                        text { key: "{b.stat.repo}", class: "name", x: "{b.x:.1}", y: "{y - rise(&b.stat.repo):.1}", {b.stat.name()} }
                     }
                 }
                 ellipse { cx: "{left + width / 2.0}", cy: "{bottom}", rx: "210", ry: "24", class: "ground", fill: "#0d1122" }
@@ -702,11 +734,17 @@ mod tests {
             "class=\"clickable\"",
             "aria-label=\"Goals\"",
             ">Company<",
+            "class=\"sites\"",
+            "class=\"site\"",
         ];
         let off = render(d.clone(), None);
         assert!(signs.iter().all(|sign| !off.contains(sign)));
         let extras = Extras {
             clickable_periods: true,
+            work: Some(Work {
+                sites: mock::sites(),
+                note: None,
+            }),
             daytime: Some(Daytime::Day),
             scopes: vec![Scope::Mine, Scope::Company],
             scope: Scope::Mine,
