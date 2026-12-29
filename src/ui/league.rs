@@ -6,20 +6,42 @@ use super::full;
 use crate::league::League;
 use crate::stats::Dashboard;
 
-/// Stands on the origin, about 29 high.
-pub(super) fn avatar(name: &str) -> Element {
+/// The colors of hats and shirts.
+const BRIGHT: [&str; 12] = [
+    "#ff5a5f", "#ff9f43", "#ffe066", "#a4e35d", "#2fb56a", "#3fd6c8", "#4aa8ff", "#4a62e8",
+    "#a66bff", "#ff7ad1", "#f4f5fb", "#96623c",
+];
+const TROUSERS: [&str; 6] = [
+    "#3b4f96", "#6b4a36", "#c9b98f", "#2c7a6b", "#8b3d62", "#8791a5",
+];
+
+/// The colors of someone's hat, shirt and trousers. The hat and the shirt always differ.
+fn outfit(name: &str) -> [&'static str; 3] {
     let hash = name.bytes().fold(0, |hash: u32, b| {
         hash.wrapping_mul(31).wrapping_add(b.into())
     });
-    // Spreads similar names over the whole circle.
-    let hue = hash.wrapping_mul(0x9e37_79b9) >> 16;
-    let color = format!("hsl({} 85% 62%)", hue % 360);
+    // Spreads similar names over all outfits.
+    let mixed = (hash ^ (hash >> 16)).wrapping_mul(0x045d_9f3b);
+    let mut n = (mixed ^ (mixed >> 16)) as usize;
+    let mut pick = |count: usize| {
+        let picked = n % count;
+        n /= count;
+        picked
+    };
+    let hat = pick(BRIGHT.len());
+    let shirt = (hat + 1 + pick(BRIGHT.len() - 1)) % BRIGHT.len();
+    [BRIGHT[hat], BRIGHT[shirt], TROUSERS[pick(TROUSERS.len())]]
+}
+
+/// Stands on the origin, about 29 high.
+pub(super) fn avatar(name: &str) -> Element {
+    let [hat, shirt, trousers] = outfit(name);
     rsx! {
         g { class: "avatar", shape_rendering: "crispEdges",
-            path { fill: "#141637", d: "M-7 0v-9h14v9h-5v-5h-4v5Z" }
-            path { fill: "{color}", d: "M-9-6v-9h18v9Z" }
+            path { fill: "{trousers}", d: "M-7 0v-9h14v9h-5v-5h-4v5Z" }
+            path { fill: "{shirt}", d: "M-9-6v-9h18v9Z" }
             path { fill: "#ffe2bf", d: "M-7-15v-10h14v10Z" }
-            path { fill: "{color}", d: "M-9-22v-4h3v-3h12v3h3v4Z" }
+            path { fill: "{hat}", d: "M-9-22v-4h3v-3h12v3h3v4Z" }
             path { stroke: "#161831", stroke_width: "2", d: "M-3-21v3M4-21v3" }
         }
     }
@@ -87,5 +109,20 @@ pub(super) fn Standings(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    #[test]
+    fn a_crowd_wears_different_outfits() {
+        let outfits: Vec<_> = (0..40).map(|i| outfit(&format!("builder{i}"))).collect();
+        assert!(outfits.iter().all(|[hat, shirt, _]| hat != shirt));
+        assert!(outfits.iter().collect::<BTreeSet<_>>().len() > 35);
+        assert_eq!(outfit("builder1"), outfits[1]);
     }
 }
