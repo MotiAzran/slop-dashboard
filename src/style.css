@@ -1,8 +1,9 @@
 :root{--body:"Avenir Next","Segoe UI",Ubuntu,system-ui,sans-serif;--num:Futura,"Century Gothic","URW Gothic","Avenir Next",system-ui,sans-serif;color-scheme:dark}
-/* The page is pale by day. These stay dark. */
+/* The page is blue by day. These stay dark. */
 :root,.signs,.setup,.dialog,.tip,.bar span,.sites button{--bg:#0a0d1c;--ink:#eceaf6;--mute:#8d92b5;--rule:#1e2440}
 .signs,.setup,.dialog{color:var(--ink)}
-:root:has([data-daytime=day]){--bg:#dbe7f1;--ink:#16203a;--mute:#4c5977;--rule:#b9c9da;color-scheme:light}
+:root:has([data-daytime=day]){--bg:#274468;--mute:#b4c3da;--rule:#3b5a80}
+:root:has([data-daytime=day]:not([data-weather=clear],[data-weather=fair])){--bg:#2c3c52;--rule:#435670}
 *{box-sizing:border-box}
 #main{min-height:100vh;display:flex;flex-direction:column}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 var(--body);-webkit-font-smoothing:antialiased;-webkit-user-select:none;user-select:none;cursor:default}
@@ -47,34 +48,35 @@ h1{font:500 clamp(17px,1.5cqw,26px)/1.3 var(--num)}
 .flash{inset:0;opacity:0;background:radial-gradient(60% 80% at 30% 0,#c9d0ff,#0000)}
 /* The experiments. Without `data-daytime` it is always night. */
 .sun{left:66%;top:8%;width:clamp(40px,4.6cqw,84px);aspect-ratio:1;border-radius:50%;background:#ffe9a8;box-shadow:0 0 60px 18px #ffdf8f80}
-[data-daytime=day]{background:linear-gradient(#1f569c,#4a86c4 35%,#93bee0 66%,var(--bg) 92%)}
+[data-daytime=day]{background:linear-gradient(#173f70,#2d6196 35%,#4f82af 64%,var(--bg) 92%)}
 [data-daytime=dawn]{background:linear-gradient(#262c60,#7d5587 52%,#c97f78 77%,#0a0d1c)}
 [data-daytime=dusk]{background:linear-gradient(#1a1d47,#5f3a76 52%,#bd5f55 77%,#0a0d1c)}
-[data-daytime=day]:not([data-weather=clear],[data-weather=fair]){background:linear-gradient(#43566f,#64778f 35%,#9dacbb 66%,var(--bg) 92%)}
+[data-daytime=day]:not([data-weather=clear],[data-weather=fair]){background:linear-gradient(#2b3a50,#44566d 35%,#64788e 64%,var(--bg) 92%)}
 :is([data-daytime=dawn],[data-daytime=dusk]):not([data-weather=clear],[data-weather=fair]){background:linear-gradient(#23273f,#514a66 55%,#7a6070 78%,#0a0d1c)}
 :is([data-daytime=dawn],[data-daytime=dusk]) .sun{top:44%;background:#ffc27a;box-shadow:0 0 90px 34px #ff9a5c80}
 [data-daytime=dawn] .sun{left:4%}
 [data-daytime=day] .clouds{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 300' preserveAspectRatio='none'%3E%3CradialGradient id='g'%3E%3Cstop stop-color='%23f4f7ff'/%3E%3Cstop offset='.45' stop-color='%23f4f7ff' stop-opacity='.7'/%3E%3Cstop offset='1' stop-color='%23f4f7ff' stop-opacity='0'/%3E%3C/radialGradient%3E%3Cellipse cx='170' cy='95' rx='150' ry='52' fill='url(%23g)'/%3E%3Cellipse cx='250' cy='75' rx='95' ry='55' fill='url(%23g)'/%3E%3Cellipse cx='330' cy='102' rx='130' ry='44' fill='url(%23g)'/%3E%3Cellipse cx='640' cy='70' rx='140' ry='46' fill='url(%23g)'/%3E%3Cellipse cx='720' cy='95' rx='170' ry='52' fill='url(%23g)'/%3E%3Cellipse cx='810' cy='72' rx='100' ry='42' fill='url(%23g)'/%3E%3C/svg%3E")}
 [data-daytime=day] .rain{opacity:.6;filter:brightness(1.6)}
 [data-daytime=day] .rain.far{opacity:.4}
-[data-daytime=day] .ground{fill:#a5bbcc;fill-opacity:.8}
+[data-daytime=day] .ground{fill:#34557a;fill-opacity:.85}
+[data-daytime=day]:not([data-weather=clear],[data-weather=fair]) .ground{fill:#3b4e67}
+[data-daytime=day]:not([data-weather=clear],[data-weather=fair])~* .sites button{background:#1f2c40}
 [data-daytime=day] ellipse.ground{fill-opacity:.55}
 /* The city is centered at 32.5% 63.4%, and its ground fades out towards the corners. */
 [data-daytime=day] .scene>svg:first-child{-webkit-mask:radial-gradient(28% 31% at 32.5% 63.4%,#000 45%,#0000);mask:radial-gradient(28% 31% at 32.5% 63.4%,#000 45%,#0000)}
-[data-daytime=day] .mist{filter:saturate(.3) brightness(1.5)}
-[data-daytime=day] .lot{fill:#a3c3a9}
-[data-daytime=day] .car{background:#fff}
-[data-daytime=day] .car.away{background:#d0304f}
-[data-daytime=day]~* .sites button{background:#3f5c88;--mute:#ccd7e8}
-[data-daytime=day]~* .legend strong{color:#8f4400}
+[data-daytime=day] .mist{filter:saturate(.3) brightness(1.15)}
+[data-daytime=day] .lot{fill:#4a7a6c}
+[data-daytime=day] .car{background:#ffeec2}
+[data-daytime=day] .car.away{background:#ff6f8f}
+[data-daytime=day]~* .sites button{background:#1b3252;--mute:#b4c3da}
 [data-daytime=day]~footer button{opacity:.75}
 [data-daytime=day]~footer button:is(:hover,:focus-visible),[data-daytime=day]~footer .sites button{opacity:1}
-[data-daytime=day] .front{fill:#5b6bb0}
-[data-daytime=day] .side{fill:#45539a}
-[data-daytime=day] .top1{fill:#4f5ea3}
-[data-daytime=day] .top2{fill:#414f91}
-[data-daytime=day] .top3{fill:#6a76b0}
-[data-daytime=day] .empty{fill:#33407c}
+[data-daytime=day] .front{fill:#4d5ca3}
+[data-daytime=day] .side{fill:#3a478a}
+[data-daytime=day] .top1{fill:#43518f}
+[data-daytime=day] .top2{fill:#37447e}
+[data-daytime=day] .top3{fill:#5a67a3}
+[data-daytime=day] .empty{fill:#2a3569}
 [data-daytime=day] .signs b{color:#fff;text-shadow:0 1px 10px #0a0d1c80}
 .many{cursor:default}
 .signs hgroup{text-align:center}
