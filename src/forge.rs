@@ -274,12 +274,13 @@ pub fn parse<T: for<'a> Deserialize<'a>>(body: &[u8]) -> Result<Option<T>, Strin
     }
 }
 
-/// Added and deleted lines that count as slop. A promotion between `env/*` or `build/*` branches has none.
-pub fn count(source: &str, target: &str, files: &[FileStat]) -> (u64, u64) {
+/// Added and deleted lines that count as slop. A promotion between `env/*` or `build/*` branches has none,
+/// and neither does an MR or PR with a merge commit inside, because that brings in work from elsewhere.
+pub fn count(source: &str, target: &str, has_merge: bool, files: &[FileStat]) -> (u64, u64) {
     let promotion = is_env_branch(source) && is_env_branch(target);
     files
         .iter()
-        .filter(|f| !promotion && counts(&f.path))
+        .filter(|f| !promotion && !has_merge && counts(&f.path))
         .fold((0, 0), |(a, d), f| (a + f.additions, d + f.deletions))
 }
 
@@ -333,9 +334,10 @@ mod tests {
     }
 
     #[test]
-    fn lockfiles_and_promotions_have_no_lines() {
-        assert_eq!(count("feat/x", "env/stg", &files()), (10, 4));
-        assert_eq!(count("env/dev", "env/stg", &files()), (0, 0));
+    fn lockfiles_promotions_and_merges_have_no_lines() {
+        assert_eq!(count("feat/x", "env/stg", false, &files()), (10, 4));
+        assert_eq!(count("env/dev", "env/stg", false, &files()), (0, 0));
+        assert_eq!(count("bump", "main", true, &files()), (0, 0));
     }
 
     #[test]

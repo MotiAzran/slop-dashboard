@@ -138,7 +138,7 @@ To compare with and without, `slop-meter --mock` uses the same settings on made-
 ## What counts
 
 - **MRs and PRs:** everything you authored that was merged, promotions included. The team and company cities count everyone's.
-- **Lines:** added plus deleted, without lockfiles, vendored, generated, snapshot and fixture files, or `env/*` and `build/*` promotions.
+- **Lines:** added plus deleted, without lockfiles, vendored, generated, snapshot and fixture files, or `env/*` and `build/*` promotions. An MR or PR with a merge commit among its latest 100 commits counts as one without lines, because the merge brings in work from elsewhere.
 - **Building heights** are on a logarithmic scale.
 - **Weeks** start on Sunday.
 

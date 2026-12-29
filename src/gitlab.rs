@@ -12,7 +12,8 @@ const MINE: &str = "query($after: Time, $before: Time, $cursor: String) { curren
 const GROUP: &str = "query($group: ID!, $after: Time, $before: Time, $cursor: String) { group(fullPath: $group) { \
     mergeRequests(state: merged, includeSubgroups: true, mergedAfter: $after, mergedBefore: $before, first: 50, after: $cursor, sort: MERGED_AT_DESC) ";
 const FIELDS: &str = "{ pageInfo { hasNextPage endCursor } \
-    nodes { iid mergedAt sourceBranch targetBranch project { id fullPath } diffStats { path additions deletions }";
+    nodes { iid mergedAt sourceBranch targetBranch project { id fullPath } diffStats { path additions deletions } \
+    commits(first: 100) { nodes { sha } } commitsWithoutMergeCommits(first: 100) { nodes { sha } }";
 const END: &str = " } } } }";
 
 /// `glab`'s default server, which `GITLAB_HOST` overrides.
@@ -74,8 +75,19 @@ struct Node {
     target_branch: String,
     project: Project,
     diff_stats: Option<Vec<FileStat>>,
+    /// The latest ones.
+    commits: Option<Commits>,
+    commits_without_merge_commits: Option<Commits>,
     description: Option<String>,
     author: Option<Author>,
+}
+#[derive(Deserialize, PartialEq)]
+struct Commits {
+    nodes: Vec<Commit>,
+}
+#[derive(Deserialize, PartialEq)]
+struct Commit {
+    sha: String,
 }
 #[derive(Deserialize)]
 struct Author {
@@ -107,7 +119,12 @@ fn parse_page(body: &[u8], group: Option<&str>) -> Result<Page, Problem> {
 
 fn to_mr(node: Node) -> Option<Mr> {
     let files = node.diff_stats.unwrap_or_default();
-    let (added, deleted) = count(&node.source_branch, &node.target_branch, &files);
+    let (added, deleted) = count(
+        &node.source_branch,
+        &node.target_branch,
+        node.commits != node.commits_without_merge_commits,
+        &files,
+    );
     Some(Mr {
         repo_id: node.project.id,
         repo: node.project.full_path,
@@ -123,6 +140,22 @@ fn to_mr(node: Node) -> Option<Mr> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_merge_commit_inside_means_no_lines() {
+        let lines = |with: &str, without: &str| {
+            let body = format!(
+                r#"{{"data":{{"currentUser":{{"mergeRequests":{{"pageInfo":{{"hasNextPage":false}},"nodes":[
+                {{"iid":"7","mergedAt":"2026-12-22T07:50:22Z","sourceBranch":"bump","targetBranch":"main",
+                "project":{{"id":"3","fullPath":"town/hall"}},"diffStats":[{{"path":"a.rs","additions":10,"deletions":4}}],
+                "commits":{{"nodes":[{with}]}},"commitsWithoutMergeCommits":{{"nodes":[{without}]}}}}]}}}}}}}}"#
+            );
+            parse_page(body.as_bytes(), None).unwrap().mrs[0].lines()
+        };
+        let (fix, merge) = (r#"{"sha":"a"}"#, r#"{"sha":"b"}"#);
+        assert_eq!(lines(fix, fix), 14);
+        assert_eq!(lines(&format!("{fix},{merge}"), fix), 0);
+    }
 
     #[test]
     fn reads_a_page() {

@@ -12,7 +12,8 @@ const QUERY: &str = "query($search: String!, $cursor: String) { \
     search(query: $search, type: ISSUE, first: 25, after: $cursor) { \
     pageInfo { hasNextPage endCursor } \
     nodes { ... on PullRequest { number mergedAt headRefName baseRefName additions deletions repository { id nameWithOwner } \
-    files(first: 100) { nodes { path additions deletions } }";
+    files(first: 100) { nodes { path additions deletions } } \
+    commits(last: 100) { nodes { commit { parents { totalCount } } } }";
 const END: &str = " } } } }";
 
 pub fn fetch_page(
@@ -73,8 +74,27 @@ struct Node {
     deletions: u64,
     repository: Repository,
     files: Option<Files>,
+    /// The latest ones.
+    commits: Option<Commits>,
     body: Option<String>,
     author: Option<Author>,
+}
+#[derive(Deserialize)]
+struct Commits {
+    nodes: Vec<CommitNode>,
+}
+#[derive(Deserialize)]
+struct CommitNode {
+    commit: Commit,
+}
+#[derive(Deserialize)]
+struct Commit {
+    parents: Parents,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Parents {
+    total_count: u64,
 }
 #[derive(Deserialize)]
 struct Author {
@@ -110,7 +130,9 @@ fn to_mr(node: Node) -> Mr {
         additions: node.additions.saturating_sub(listed.0),
         deletions: node.deletions.saturating_sub(listed.1),
     });
-    let (added, deleted) = count(&node.head_ref_name, &node.base_ref_name, &files);
+    let commits = node.commits.map(|c| c.nodes).unwrap_or_default();
+    let has_merge = commits.iter().any(|c| c.commit.parents.total_count > 1);
+    let (added, deleted) = count(&node.head_ref_name, &node.base_ref_name, has_merge, &files);
     Mr {
         repo_id: node.repository.id,
         repo: node.repository.name_with_owner,
@@ -126,6 +148,21 @@ fn to_mr(node: Node) -> Mr {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_merge_commit_inside_means_no_lines() {
+        let lines = |parents: u64| {
+            let body = format!(
+                r#"{{"data":{{"search":{{"pageInfo":{{"hasNextPage":false}},"nodes":[
+                {{"number":7,"mergedAt":"2026-12-22T07:50:22Z","headRefName":"bump","baseRefName":"main","additions":10,"deletions":4,
+                "repository":{{"id":"R_3","nameWithOwner":"town/hall"}},
+                "commits":{{"nodes":[{{"commit":{{"parents":{{"totalCount":1}}}}}},{{"commit":{{"parents":{{"totalCount":{parents}}}}}}}]}}}}]}}}}}}"#
+            );
+            parse_page(body.as_bytes()).unwrap().mrs[0].lines()
+        };
+        assert_eq!(lines(1), 14);
+        assert_eq!(lines(2), 0);
+    }
 
     #[test]
     fn reads_a_page_and_counts_unlisted_files() {

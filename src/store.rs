@@ -8,7 +8,7 @@ use crate::forge::{Details, Problem};
 use crate::stats::Mr;
 
 /// Version of what is stored: the fields of `Mr` and the counting rules. Other versions are fetched again.
-const RULES: u32 = 2;
+const RULES: u32 = 3;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Store {
