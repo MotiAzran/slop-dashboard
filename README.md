@@ -127,7 +127,7 @@ league = true
 
 When everything is inside one group, every repository gets a color. With more than ten, colors repeat, but never next to each other.
 
-The team and company cities count merges per repository. Unless you turn on the league, they never read who made them. Their data covers the last 40 days and is updated every half hour. The first time, it can take several minutes to arrive.
+The team and company cities count merges per repository. The league and `district_wars` request group author logins when enabled. Their data covers the last 40 days and is updated every half hour. The first time, it can take several minutes to arrive.
 
 In the league, a district's score is its merges per person. Tourist is for the most repositories, Diplomat for the most districts and Janitor for the most lines deleted on balance. Bots take part too. The logins stay in `everyone.json` on your computer, and turning the league off removes them the next time the app syncs. Turning it on fetches the 40 days again.
 
@@ -181,3 +181,5 @@ To compare with and without, `slop-meter --mock` uses the same settings on made-
 ## License
 
 [MIT](LICENSE)
+
+Set `district_wars = true` under `[experiments]` and open Company → District Wars. This requests and caches group author logins. Each weekly district starts with one tile while space remains. Remaining tiles go to the highest merges per active author divided by one plus tiles held. Click a territory or district to inspect its score.

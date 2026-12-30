@@ -4,6 +4,7 @@ mod cinema;
 mod factories;
 mod league;
 mod sites;
+mod wars;
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -74,6 +75,7 @@ pub struct Extras {
     pub work: Option<Work>,
     /// Shows who merged what. The user's own city never does.
     pub league: bool,
+    pub district_wars: bool,
     /// Shows the AI tools that the merges credit.
     pub factories: bool,
     /// Offers the replay.
@@ -108,6 +110,8 @@ pub fn Page(
     let mut table = use_signal(|| false);
     // With the name of who was clicked, if any.
     let mut standings = use_signal(|| None::<Option<String>>);
+    let mut war_open = use_signal(|| false);
+    let wars = extras.district_wars && extras.scope == Scope::Company;
     let mut cinema_open = use_signal(|| false);
     let mut goals_open = use_signal(|| false);
     let mut period = use_signal(Period::default);
@@ -185,6 +189,7 @@ pub fn Page(
             }
         }
         footer {
+            if wars {button {onclick:move |_|war_open.set(true), "District Wars"}}
             if extras.factories {
                 {factories::shares(d.mrs(period()))}
             }
@@ -229,6 +234,7 @@ pub fn Page(
         if cinema_open() {
             cinema::Cinema { dashboard, initial: period(), onclose: move |_| cinema_open.set(false) }
         }
+        if wars && war_open(){wars::Map{dashboard,onclose:move |_|war_open.set(false)}}
         if table() {
             Numbers { dashboard, forge, onclose: move |_| table.set(false) }
         }
@@ -874,6 +880,7 @@ mod tests {
                 note: None,
             }),
             league: true,
+            district_wars: false,
             factories: true,
             cinema: true,
             daytime: Some(Daytime::Day),

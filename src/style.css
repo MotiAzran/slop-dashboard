@@ -214,3 +214,11 @@ td:first-child,th:first-child{text-align:left;padding-left:0}
 .league td svg{width:22px;height:26px;margin-right:8px;vertical-align:middle}
 .league td:last-child{color:#ffd894}
 .league .selected{background:#253157}
+.war-map{background:radial-gradient(ellipse at center,#202c52,#0a0d1c 80%)}
+.war-map p{margin:12px 0;color:#b5c4e2}
+.war-map svg{display:block;margin:auto;max-height:52vh;width:100%}
+.war-map g{cursor:pointer}
+.war-map path{transition:opacity .3s}
+.war-map g:hover path{stroke:white}
+.war-legend{display:flex;flex-wrap:wrap;gap:10px}
+.war-legend button{border-bottom:3px solid;padding:8px}
