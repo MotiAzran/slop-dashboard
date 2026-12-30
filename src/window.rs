@@ -322,6 +322,7 @@ fn App() -> Element {
             clickable_periods: experiments.clickable_periods,
             work: work(),
             league: experiments.league,
+            demolition_crew: experiments.demolition_crew,
             factories: experiments.ai_factories,
             cinema: experiments.cinema,
             daytime: experiments

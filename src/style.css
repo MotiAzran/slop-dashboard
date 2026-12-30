@@ -214,3 +214,11 @@ td:first-child,th:first-child{text-align:left;padding-left:0}
 .league td svg{width:22px;height:26px;margin-right:8px;vertical-align:middle}
 .league td:last-child{color:#ffd894}
 .league .selected{background:#253157}
+.rig{cursor:pointer}
+.rig .chip{opacity:0}
+@media(prefers-reduced-motion:no-preference){
+.rig .pendulum{animation:wreck 4s infinite}
+.rig .chip{animation:debris 4s infinite}
+}
+@keyframes wreck{0%,100%{transform:rotate(-15deg)}35%{transform:rotate(-35deg);animation-timing-function:ease-in}55%{transform:rotate(31deg);animation-timing-function:ease-out}75%{transform:rotate(-10deg)}}
+@keyframes debris{0%,54%,90%,100%{opacity:0}55%{opacity:1;transform:translate(0,0)}88%{opacity:0;transform:translate(var(--dx),var(--dy))}}

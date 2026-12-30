@@ -181,3 +181,5 @@ To compare with and without, `slop-meter --mock` uses the same settings on made-
 ## License
 
 [MIT](LICENSE)
+
+Set `demolition_crew = true` under `[experiments]` to show wrecking balls for merges with at least 250 net deletions. Click the rig to open the latest qualifying merge in the selected period.
