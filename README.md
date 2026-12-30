@@ -127,7 +127,7 @@ league = true
 
 When everything is inside one group, every repository gets a color. With more than ten, colors repeat, but never next to each other.
 
-The team and company cities count merges per repository. Unless you turn on the league, they never read who made them. Their data covers the last 40 days and is updated every half hour. The first time, it can take several minutes to arrive.
+The team and company cities count merges per repository. The league and `hall_of_fame` request group author logins when enabled. Their data covers the last 40 days and is updated every half hour. The first time, it can take several minutes to arrive.
 
 In the league, a district's score is its merges per person. Tourist is for the most repositories, Diplomat for the most districts and Janitor for the most lines deleted on balance. Bots take part too. The logins stay in `everyone.json` on your computer, and turning the league off removes them the next time the app syncs. Turning it on fetches the 40 days again.
 
@@ -181,3 +181,5 @@ To compare with and without, `slop-meter --mock` uses the same settings on made-
 ## License
 
 [MIT](LICENSE)
+
+Set `hall_of_fame = true` under `[experiments]` for monthly statues in Team and Company. Architect rewards the most credited merges. Tourist, Diplomat and Janitor follow the league rules. Ties share awards. The selected month is provisional. The app caches author logins and records winners in hall-of-fame.json only when sync covers the entire previous month. Months missed outside the 40-day cache cannot be reconstructed. To remove past awards, quit and delete the archive.

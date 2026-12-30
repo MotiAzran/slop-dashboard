@@ -2,6 +2,7 @@
 
 mod cinema;
 mod factories;
+mod hall;
 mod league;
 mod sites;
 
@@ -69,11 +70,13 @@ impl Scope {
 /// What the experiments add. The default has none of them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Extras {
+    pub honors: Vec<crate::honors::Month>,
     pub clickable_periods: bool,
     /// The user's open MRs or PRs. Only their own city shows them.
     pub work: Option<Work>,
     /// Shows who merged what. The user's own city never does.
     pub league: bool,
+    pub hall_of_fame: bool,
     /// Shows the AI tools that the merges credit.
     pub factories: bool,
     /// Offers the replay.
@@ -108,6 +111,8 @@ pub fn Page(
     let mut table = use_signal(|| false);
     // With the name of who was clicked, if any.
     let mut standings = use_signal(|| None::<Option<String>>);
+    let mut hall_open = use_signal(|| false);
+    let hall = extras.hall_of_fame && extras.scope != Scope::Mine;
     let mut cinema_open = use_signal(|| false);
     let mut goals_open = use_signal(|| false);
     let mut period = use_signal(Period::default);
@@ -185,6 +190,7 @@ pub fn Page(
             }
         }
         footer {
+            if hall {button {onclick:move |_|hall_open.set(true), "Hall of Fame"}}
             if extras.factories {
                 {factories::shares(d.mrs(period()))}
             }
@@ -229,6 +235,7 @@ pub fn Page(
         if cinema_open() {
             cinema::Cinema { dashboard, initial: period(), onclose: move |_| cinema_open.set(false) }
         }
+        if hall && hall_open(){hall::Gallery{dashboard,archive:extras.honors,onclose:move |_|hall_open.set(false)}}
         if table() {
             Numbers { dashboard, forge, onclose: move |_| table.set(false) }
         }
@@ -874,6 +881,8 @@ mod tests {
                 note: None,
             }),
             league: true,
+            hall_of_fame: false,
+            honors: Vec::new(),
             factories: true,
             cinema: true,
             daytime: Some(Daytime::Day),
