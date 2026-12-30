@@ -31,6 +31,7 @@ pub struct Experiments {
     pub cinema: bool,
     /// The sky follows the clock.
     pub day_and_night: bool,
+    pub ghost_town: bool,
     /// Shows who merged what in the team and the company.
     pub league: bool,
     pub hall_of_fame: bool,
@@ -51,6 +52,7 @@ impl Default for Experiments {
             ai_factories: false,
             cinema: true,
             day_and_night: true,
+            ghost_town: false,
             league: false,
             hall_of_fame: false,
             achievements: true,
@@ -122,6 +124,18 @@ mod tests {
     }
 
     #[test]
+    fn ghost_town_is_opt_in() {
+        assert!(!Experiments::default().ghost_town);
+        let cfg: Config = toml::from_str("[experiments]\nghost_town = true").unwrap();
+        let wire = serde_json::to_string(&cfg.experiments).unwrap();
+        assert!(
+            serde_json::from_str::<Experiments>(&wire)
+                .unwrap()
+                .ghost_town
+        );
+    }
+
+    #[test]
     fn the_file_can_name_a_city() {
         let config: Config = toml::from_str("city = \"Springfield\"").unwrap();
         assert_eq!(config.city.as_deref(), Some("Springfield"));
@@ -141,6 +155,7 @@ mod tests {
                 (e.cinema, "cinema"),
                 (e.clickable_periods, "clickable_periods"),
                 (e.day_and_night, "day_and_night"),
+                (e.ghost_town, "ghost_town"),
                 (e.ai_factories, "ai_factories"),
                 (e.league, "league"),
                 (e.hall_of_fame, "hall_of_fame"),

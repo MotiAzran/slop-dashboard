@@ -108,6 +108,7 @@ living_city = false
 demolition_crew = true
 cinema = false
 day_and_night = false
+ghost_town = true
 clickable_periods = true
 ai_factories = true
 team = ["my-group"]
@@ -122,6 +123,7 @@ league = true
 | `demolition_crew` | no | Shows wrecking balls for merges with at least 250 net deletions. Click the rig to open the latest qualifying merge in the selected period. |
 | `cinema` | yes | Replay the day, week or month merge by merge, behind the play button, and save it as a GIF in your home folder. The GIF has dates and totals, but no names of repositories or people. |
 | `day_and_night` | yes | The sky follows your clock: dawn from 5:00, day from 7:00, dusk from 17:00, night from 19:00. |
+| `ghost_town` | no | Retains idle lots in spare city space. Dark windows, cracks, vines, boards and damaged roofs reflect 7, 14, 30 and 60 days since a visible merge in the selected scope. Only cached history counts. Group history covers 40 days. |
 | `clickable_periods` | no | Click the week or month to see its whole city, and again to go back. |
 | `ai_factories` | no | A factory on the roof shows which AI tool made the slop: Claude, Codex, Gemini or a mix. The shares are below the city. |
 | `team`, `company` | no | Switch the city to everyone's merges in these GitLab groups or GitHub owners. Subgroups like `group/subgroup` work too, and so do single repositories on GitHub. |

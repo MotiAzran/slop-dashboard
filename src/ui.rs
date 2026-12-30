@@ -3,6 +3,7 @@
 mod cinema;
 mod demolition;
 mod factories;
+mod ghosts;
 mod hall;
 mod league;
 mod sites;
@@ -83,6 +84,7 @@ pub struct Extras {
     pub factories: bool,
     /// Offers the replay.
     pub cinema: bool,
+    pub ghost_town: bool,
     pub daytime: Option<Daytime>,
     /// The ones to choose from. Empty without a choice.
     pub scopes: Vec<Scope>,
@@ -438,10 +440,19 @@ fn Scene(
             varied: d.groups.is_colorful(),
             daylight: daylight(),
         };
-        City::new(d.summary(period()), look)
+        if !d.dormant.is_empty() {
+            ghosts::city(&d, period(), look)
+        } else {
+            City::new(d.summary(period()), look)
+        }
     });
     let city = city.read();
     let d = dashboard.read();
+    let ages: HashMap<_, _> = d
+        .dormant
+        .iter()
+        .map(|(name, age)| (name.as_str(), *age))
+        .collect();
     let lit = lit_windows(d.mrs(period()), &d.groups, forge);
     let tower = Tower::new(lit.len());
     let rigs = demolition.then(|| demolition::sites(d.mrs(period())));
@@ -518,7 +529,7 @@ fn Scene(
                             }
                             path { d: "{b.dark_left.1}", fill: "{b.dark_left.0}" }
                             path { d: "{b.dark_right.1}", fill: "{b.dark_right.0}" }
-                            path { d: "{b.lit}", fill: "#ffd894" }
+                            if let Some(age)=ages.get(b.stat.repo.as_str()){ {ghosts::decay(b,*age)} }else{path { d: "{b.lit}", fill: "#ffd894" }}
                             if let Some(tool) = roofs.get(b.stat.repo.as_str()) {
                                 g { transform: "translate({factory_x(b):.1} {b.roof_y + 12.0:.1})", {factories::icon(*tool)} }
                             }
@@ -896,6 +907,7 @@ mod tests {
             honors: Vec::new(),
             factories: true,
             cinema: true,
+            ghost_town: false,
             daytime: Some(Daytime::Day),
             scopes: vec![Scope::Mine, Scope::Company],
             scope: Scope::Mine,
