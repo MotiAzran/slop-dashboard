@@ -30,9 +30,10 @@ pub struct Experiments {
     pub cinema: bool,
     /// The sky follows the clock.
     pub day_and_night: bool,
+    pub ghost_town: bool,
     /// Shows who merged what in the team and the company.
     pub league: bool,
-    pub ghost_town: bool,
+    pub hall_of_fame: bool,
     /// Goals, fireworks and building skins.
     pub achievements: bool,
     /// Groups or owners whose merges, by anyone, make up the team's city.
@@ -49,8 +50,9 @@ impl Default for Experiments {
             ai_factories: false,
             cinema: true,
             day_and_night: true,
-            league: false,
             ghost_town: false,
+            league: false,
+            hall_of_fame: false,
             achievements: true,
             team: Vec::new(),
             company: Vec::new(),
@@ -108,6 +110,18 @@ mod tests {
     }
 
     #[test]
+    fn ghost_town_is_opt_in() {
+        assert!(!Experiments::default().ghost_town);
+        let cfg: Config = toml::from_str("[experiments]\nghost_town = true").unwrap();
+        let wire = serde_json::to_string(&cfg.experiments).unwrap();
+        assert!(
+            serde_json::from_str::<Experiments>(&wire)
+                .unwrap()
+                .ghost_town
+        );
+    }
+
+    #[test]
     fn the_file_can_name_a_city() {
         let config: Config = toml::from_str("city = \"Springfield\"").unwrap();
         assert_eq!(config.city.as_deref(), Some("Springfield"));
@@ -126,9 +140,10 @@ mod tests {
                 (e.cinema, "cinema"),
                 (e.clickable_periods, "clickable_periods"),
                 (e.day_and_night, "day_and_night"),
+                (e.ghost_town, "ghost_town"),
                 (e.ai_factories, "ai_factories"),
                 (e.league, "league"),
-                (e.ghost_town, "ghost_town"),
+                (e.hall_of_fame, "hall_of_fame"),
             ]
             .into_iter()
             .filter_map(|(on, name)| on.then_some(name))
@@ -143,7 +158,7 @@ mod tests {
         let off = "[experiments]\nachievements = false\nliving_city = false\ncinema = false\nday_and_night = false";
         assert!(on(&parse(off).unwrap()).is_empty());
         {
-            let key = "ghost_town";
+            let key = "hall_of_fame";
             let enabled = parse(&format!("{off}\n{key} = true")).unwrap();
             assert_eq!(on(&enabled), [key]);
             let wire = serde_json::to_string(&enabled).unwrap();

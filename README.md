@@ -107,6 +107,7 @@ achievements = false
 living_city = false
 cinema = false
 day_and_night = false
+ghost_town = true
 clickable_periods = true
 ai_factories = true
 team = ["my-group"]
@@ -120,6 +121,7 @@ league = true
 | `living_city` | yes | Your open MRs or PRs stand on the roofs, and in a list below the city: scaffolds are drafts, cranes are open, a light means that checks are running, and flames that they failed. A fire truck comes when they pass again. |
 | `cinema` | yes | Replay the day, week or month merge by merge, behind the play button, and save it as a GIF in your home folder. The GIF has dates and totals, but no names of repositories or people. |
 | `day_and_night` | yes | The sky follows your clock: dawn from 5:00, day from 7:00, dusk from 17:00, night from 19:00. |
+| `ghost_town` | no | Retains idle lots in spare city space. Dark windows, cracks, vines, boards and damaged roofs reflect 7, 14, 30 and 60 days since a visible merge in the selected scope. Only cached history counts. Group history covers 40 days. |
 | `clickable_periods` | no | Click the week or month to see its whole city, and again to go back. |
 | `ai_factories` | no | A factory on the roof shows which AI tool made the slop: Claude, Codex, Gemini or a mix. The shares are below the city. |
 | `team`, `company` | no | Switch the city to everyone's merges in these GitLab groups or GitHub owners. Subgroups like `group/subgroup` work too, and so do single repositories on GitHub. |
@@ -127,7 +129,7 @@ league = true
 
 When everything is inside one group, every repository gets a color. With more than ten, colors repeat, but never next to each other.
 
-The team and company cities count merges per repository. Unless you turn on the league, they never read who made them. Their data covers the last 40 days and is updated every half hour. The first time, it can take several minutes to arrive.
+The team and company cities count merges per repository. The league and `hall_of_fame` request group author logins when enabled. Their data covers the last 40 days and is updated every half hour. The first time, it can take several minutes to arrive.
 
 In the league, a district's score is its merges per person. Tourist is for the most repositories, Diplomat for the most districts and Janitor for the most lines deleted on balance. Bots take part too. The logins stay in `everyone.json` on your computer, and turning the league off removes them the next time the app syncs. Turning it on fetches the 40 days again.
 
@@ -182,4 +184,4 @@ To compare with and without, `slop-meter --mock` uses the same settings on made-
 
 [MIT](LICENSE)
 
-Set `ghost_town = true` under `[experiments]` to retain idle lots in spare city space. Dark windows, cracks, vines, boards and damaged roofs reflect 7, 14, 30 and 60 days since a visible merge in the selected scope. Only cached history counts. Group history covers 40 days.
+Set `hall_of_fame = true` under `[experiments]` for monthly statues in Team and Company. Architect rewards the most credited merges. Tourist, Diplomat and Janitor follow the league rules. Ties share awards. The selected month is provisional. The app caches author logins and records winners in hall-of-fame.json only when sync covers the entire previous month. Months missed outside the 40-day cache cannot be reconstructed. To remove past awards, quit and delete the archive.

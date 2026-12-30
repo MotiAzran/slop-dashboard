@@ -3,6 +3,7 @@
 mod cinema;
 mod factories;
 mod ghosts;
+mod hall;
 mod league;
 mod sites;
 
@@ -70,16 +71,18 @@ impl Scope {
 /// What the experiments add. The default has none of them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Extras {
+    pub honors: Vec<crate::honors::Month>,
     pub clickable_periods: bool,
     /// The user's open MRs or PRs. Only their own city shows them.
     pub work: Option<Work>,
     /// Shows who merged what. The user's own city never does.
     pub league: bool,
-    pub ghost_town: bool,
+    pub hall_of_fame: bool,
     /// Shows the AI tools that the merges credit.
     pub factories: bool,
     /// Offers the replay.
     pub cinema: bool,
+    pub ghost_town: bool,
     pub daytime: Option<Daytime>,
     /// The ones to choose from. Empty without a choice.
     pub scopes: Vec<Scope>,
@@ -110,6 +113,8 @@ pub fn Page(
     let mut table = use_signal(|| false);
     // With the name of who was clicked, if any.
     let mut standings = use_signal(|| None::<Option<String>>);
+    let mut hall_open = use_signal(|| false);
+    let hall = extras.hall_of_fame && extras.scope != Scope::Mine;
     let mut cinema_open = use_signal(|| false);
     let mut goals_open = use_signal(|| false);
     let mut period = use_signal(Period::default);
@@ -135,7 +140,7 @@ pub fn Page(
                     div { key: "{i}", class: "burst", style: "left:{x}%;top:{y}%;color:{color};animation-delay:{delay}s" }
                 }
             }
-            Scene { dashboard, period, ghosts:extras.ghost_town, factories: extras.factories, league, onperson: move |name| standings.set(Some(Some(name))), sites: work.as_ref().map(|w| w.sites.clone()).unwrap_or_default(), daylight: extras.daytime == Some(Daytime::Day), crowd: extras.scope != Scope::Mine, forge, onopen }
+            Scene { dashboard, period, factories: extras.factories, league, onperson: move |name| standings.set(Some(Some(name))), sites: work.as_ref().map(|w| w.sites.clone()).unwrap_or_default(), daylight: extras.daytime == Some(Daytime::Day), crowd: extras.scope != Scope::Mine, forge, onopen }
             if weather == Weather::Fog {
                 div { class: "mist" }
                 div { class: "mist far" }
@@ -187,6 +192,7 @@ pub fn Page(
             }
         }
         footer {
+            if hall {button {onclick:move |_|hall_open.set(true), "Hall of Fame"}}
             if extras.factories {
                 {factories::shares(d.mrs(period()))}
             }
@@ -231,6 +237,7 @@ pub fn Page(
         if cinema_open() {
             cinema::Cinema { dashboard, initial: period(), onclose: move |_| cinema_open.set(false) }
         }
+        if hall && hall_open(){hall::Gallery{dashboard,archive:extras.honors,onclose:move |_|hall_open.set(false)}}
         if table() {
             Numbers { dashboard, forge, onclose: move |_| table.set(false) }
         }
@@ -417,7 +424,6 @@ fn Scene(
     sites: Vec<Site>,
     factories: bool,
     league: bool,
-    ghosts: ReadSignal<bool>,
     onperson: EventHandler<String>,
     forge: Forge,
     onopen: EventHandler<String>,
@@ -431,7 +437,7 @@ fn Scene(
             varied: d.groups.is_colorful(),
             daylight: daylight(),
         };
-        if ghosts() {
+        if !d.dormant.is_empty() {
             ghosts::city(&d, period(), look)
         } else {
             City::new(d.summary(period()), look)
@@ -886,9 +892,11 @@ mod tests {
                 note: None,
             }),
             league: true,
-            ghost_town: false,
+            hall_of_fame: false,
+            honors: Vec::new(),
             factories: true,
             cinema: true,
+            ghost_town: false,
             daytime: Some(Daytime::Day),
             scopes: vec![Scope::Mine, Scope::Company],
             scope: Scope::Mine,
