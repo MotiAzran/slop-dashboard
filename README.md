@@ -105,6 +105,7 @@ These features can be turned on and off at the end of `config.toml`. Quit the ap
 [experiments]
 achievements = false
 living_city = false
+demolition_crew = true
 cinema = false
 day_and_night = false
 clickable_periods = true
@@ -118,6 +119,7 @@ league = true
 |---|---|---|
 | `achievements` | yes | Daily and monthly goals, behind the trophy button. Reaching one sets off fireworks, and monthly goals unlock building skins for good. |
 | `living_city` | yes | Your open MRs or PRs stand on the roofs, and in a list below the city: scaffolds are drafts, cranes are open, a light means that checks are running, and flames that they failed. A fire truck comes when they pass again. |
+| `demolition_crew` | no | Shows wrecking balls for merges with at least 250 net deletions. Click the rig to open the latest qualifying merge in the selected period. |
 | `cinema` | yes | Replay the day, week or month merge by merge, behind the play button, and save it as a GIF in your home folder. The GIF has dates and totals, but no names of repositories or people. |
 | `day_and_night` | yes | The sky follows your clock: dawn from 5:00, day from 7:00, dusk from 17:00, night from 19:00. |
 | `clickable_periods` | no | Click the week or month to see its whole city, and again to go back. |

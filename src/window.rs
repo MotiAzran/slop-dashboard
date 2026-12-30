@@ -320,6 +320,7 @@ fn App() -> Element {
         }
         Extras {
             clickable_periods: experiments.clickable_periods,
+            demolition_crew: experiments.demolition_crew,
             work: work(),
             league: experiments.league,
             hall_of_fame: experiments.hall_of_fame,

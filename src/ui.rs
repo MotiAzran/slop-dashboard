@@ -1,6 +1,7 @@
 //! The dashboard page. It only depends on its props, so it renders the same outside the desktop window.
 
 mod cinema;
+mod demolition;
 mod factories;
 mod hall;
 mod league;
@@ -72,6 +73,7 @@ impl Scope {
 pub struct Extras {
     pub honors: Vec<crate::honors::Month>,
     pub clickable_periods: bool,
+    pub demolition_crew: bool,
     /// The user's open MRs or PRs. Only their own city shows them.
     pub work: Option<Work>,
     /// Shows who merged what. The user's own city never does.
@@ -138,7 +140,7 @@ pub fn Page(
                     div { key: "{i}", class: "burst", style: "left:{x}%;top:{y}%;color:{color};animation-delay:{delay}s" }
                 }
             }
-            Scene { dashboard, period, factories: extras.factories, league, onperson: move |name| standings.set(Some(Some(name))), sites: work.as_ref().map(|w| w.sites.clone()).unwrap_or_default(), daylight: extras.daytime == Some(Daytime::Day), crowd: extras.scope != Scope::Mine, forge, onopen }
+            Scene { dashboard, period, demolition: extras.demolition_crew, factories: extras.factories, league, onperson: move |name| standings.set(Some(Some(name))), sites: work.as_ref().map(|w| w.sites.clone()).unwrap_or_default(), daylight: extras.daytime == Some(Daytime::Day), crowd: extras.scope != Scope::Mine, forge, onopen }
             if weather == Weather::Fog {
                 div { class: "mist" }
                 div { class: "mist far" }
@@ -421,6 +423,7 @@ fn Scene(
     crowd: ReadSignal<bool>,
     sites: Vec<Site>,
     factories: bool,
+    demolition: bool,
     league: bool,
     onperson: EventHandler<String>,
     forge: Forge,
@@ -441,6 +444,7 @@ fn Scene(
     let d = dashboard.read();
     let lit = lit_windows(d.mrs(period()), &d.groups, forge);
     let tower = Tower::new(lit.len());
+    let rigs = demolition.then(|| demolition::sites(d.mrs(period())));
     let when = d.names.when(period());
     // The first one is the most urgent.
     let site_of = |repo: &str| sites.iter().find(|s| s.repo == repo);
@@ -517,6 +521,12 @@ fn Scene(
                             path { d: "{b.lit}", fill: "#ffd894" }
                             if let Some(tool) = roofs.get(b.stat.repo.as_str()) {
                                 g { transform: "translate({factory_x(b):.1} {b.roof_y + 12.0:.1})", {factories::icon(*tool)} }
+                            }
+                        }
+                        if let Some(mr) = rigs.as_ref().and_then(|r|r.get(b.stat.repo.as_str())) {
+                            g { transform:"translate({b.x - b.half} {b.roof_y + b.half / 2.0}) scale(-1 1)", class:"rig", onclick:{let path=forge.mr_path(&mr.repo,mr.iid);move |_|onopen.call(path.clone())},
+                                title {"{mr.name()} · {mr.deleted - mr.added} net deletions"}
+                                {demolition::rig()}
                             }
                         }
                         if let Some(site) = site_of(&b.stat.repo).filter(|s| s.state.has_crane()) {
@@ -876,6 +886,7 @@ mod tests {
         assert!(signs.iter().all(|sign| !off.contains(sign)));
         let extras = Extras {
             clickable_periods: true,
+            demolition_crew: false,
             work: Some(Work {
                 sites: mock::sites(),
                 note: None,

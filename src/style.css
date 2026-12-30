@@ -171,6 +171,14 @@ h2{font:500 18px/1.3 var(--num)}
 .bar i:hover span{display:block}
 .bar i:last-of-type{border-radius:0 4px 4px 0}
 
+.rig{cursor:pointer}
+.rig .chip{opacity:0}
+@media(prefers-reduced-motion:no-preference){
+.rig .pendulum{animation:wreck 4s infinite}
+.rig .chip{animation:debris 4s infinite}
+}
+@keyframes wreck{0%,100%{transform:rotate(-15deg)}35%{transform:rotate(-35deg);animation-timing-function:ease-in}55%{transform:rotate(31deg);animation-timing-function:ease-out}75%{transform:rotate(-10deg)}}
+@keyframes debris{0%,54%,90%,100%{opacity:0}55%{opacity:1;transform:translate(0,0)}88%{opacity:0;transform:translate(var(--dx),var(--dy))}}
 .backdrop{position:fixed;inset:0;z-index:9;display:grid;place-items:center;background:#0009}
 .dialog{width:min(900px,92vw);max-height:84vh;overflow:auto;padding:20px 26px;border:1px solid var(--mute);border-radius:10px;background:var(--bg);outline:none}
 .top{display:flex;justify-content:space-between}
