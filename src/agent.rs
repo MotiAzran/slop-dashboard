@@ -150,7 +150,7 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>, config: Config) -> Exit
         let proxy = proxy.clone();
         let history = dir.join("everyone.json");
         let details = Details {
-            authors: experiments.league,
+            authors: experiments.league || experiments.developer_profiles,
             ..details
         };
         std::thread::spawn(move || {

@@ -3,6 +3,7 @@
 mod cinema;
 mod factories;
 mod league;
+mod profiles;
 mod sites;
 
 use std::collections::HashMap;
@@ -74,6 +75,7 @@ pub struct Extras {
     pub work: Option<Work>,
     /// Shows who merged what. The user's own city never does.
     pub league: bool,
+    pub developer_profiles: bool,
     /// Shows the AI tools that the merges credit.
     pub factories: bool,
     /// Offers the replay.
@@ -108,6 +110,8 @@ pub fn Page(
     let mut table = use_signal(|| false);
     // With the name of who was clicked, if any.
     let mut standings = use_signal(|| None::<Option<String>>);
+    let mut profile = use_signal(|| None::<String>);
+    let profiles = extras.developer_profiles && extras.scope != Scope::Mine;
     let mut cinema_open = use_signal(|| false);
     let mut goals_open = use_signal(|| false);
     let mut period = use_signal(Period::default);
@@ -133,7 +137,7 @@ pub fn Page(
                     div { key: "{i}", class: "burst", style: "left:{x}%;top:{y}%;color:{color};animation-delay:{delay}s" }
                 }
             }
-            Scene { dashboard, period, factories: extras.factories, league, onperson: move |name| standings.set(Some(Some(name))), sites: work.as_ref().map(|w| w.sites.clone()).unwrap_or_default(), daylight: extras.daytime == Some(Daytime::Day), crowd: extras.scope != Scope::Mine, forge, onopen }
+            Scene { dashboard, period, factories: extras.factories, league: league || profiles, onperson: move |name| if profiles {profile.set(Some(name))} else {standings.set(Some(Some(name)))}, sites: work.as_ref().map(|w| w.sites.clone()).unwrap_or_default(), daylight: extras.daytime == Some(Daytime::Day), crowd: extras.scope != Scope::Mine, forge, onopen }
             if weather == Weather::Fog {
                 div { class: "mist" }
                 div { class: "mist far" }
@@ -185,6 +189,7 @@ pub fn Page(
             }
         }
         footer {
+            if profiles {button {onclick:move |_|profile.set(Some(String::new())), "Profiles"}}
             if extras.factories {
                 {factories::shares(d.mrs(period()))}
             }
@@ -229,6 +234,7 @@ pub fn Page(
         if cinema_open() {
             cinema::Cinema { dashboard, initial: period(), onclose: move |_| cinema_open.set(false) }
         }
+        if profiles {if let Some(name)=profile(){profiles::Profiles{dashboard,name,onclose:move |_|profile.set(None)}}}
         if table() {
             Numbers { dashboard, forge, onclose: move |_| table.set(false) }
         }
@@ -874,6 +880,7 @@ mod tests {
                 note: None,
             }),
             league: true,
+            developer_profiles: false,
             factories: true,
             cinema: true,
             daytime: Some(Daytime::Day),
