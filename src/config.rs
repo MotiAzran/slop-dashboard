@@ -32,6 +32,7 @@ pub struct Experiments {
     pub day_and_night: bool,
     /// Shows who merged what in the team and the company.
     pub league: bool,
+    pub hall_of_fame: bool,
     pub district_wars: bool,
     /// Goals, fireworks and building skins.
     pub achievements: bool,
@@ -50,6 +51,7 @@ impl Default for Experiments {
             cinema: true,
             day_and_night: true,
             league: false,
+            hall_of_fame: false,
             district_wars: false,
             achievements: true,
             team: Vec::new(),
@@ -128,6 +130,7 @@ mod tests {
                 (e.day_and_night, "day_and_night"),
                 (e.ai_factories, "ai_factories"),
                 (e.league, "league"),
+                (e.hall_of_fame, "hall_of_fame"),
                 (e.district_wars, "district_wars"),
             ]
             .into_iter()
@@ -143,7 +146,7 @@ mod tests {
         let off = "[experiments]\nachievements = false\nliving_city = false\ncinema = false\nday_and_night = false";
         assert!(on(&parse(off).unwrap()).is_empty());
         {
-            let key = "district_wars";
+            let key = "hall_of_fame";
             let enabled = parse(&format!("{off}\n{key} = true")).unwrap();
             assert_eq!(on(&enabled), [key]);
             let wire = serde_json::to_string(&enabled).unwrap();
@@ -174,6 +177,18 @@ mod tests {
         assert_eq!(experiments.groups(), ["port", "Town", "townhall"]);
         assert!(within("town/mill/a", &list(&["town"])));
         assert!(!within("townhall/a", &list(&["town"])));
+    }
+
+    #[test]
+    fn district_wars_is_opt_in() {
+        assert!(!Experiments::default().district_wars);
+        let cfg: Config = toml::from_str("[experiments]\ndistrict_wars = true").unwrap();
+        let wire = serde_json::to_string(&cfg.experiments).unwrap();
+        assert!(
+            serde_json::from_str::<Experiments>(&wire)
+                .unwrap()
+                .district_wars
+        );
     }
 
     #[test]

@@ -322,7 +322,15 @@ fn App() -> Element {
             clickable_periods: experiments.clickable_periods,
             work: work(),
             league: experiments.league,
+            hall_of_fame: experiments.hall_of_fame,
             district_wars: experiments.district_wars,
+            honors: everyone
+                .read()
+                .honors
+                .iter()
+                .filter(|m| m.company == (scope() == Scope::Company))
+                .cloned()
+                .collect(),
             factories: experiments.ai_factories,
             cinema: experiments.cinema,
             daytime: experiments
