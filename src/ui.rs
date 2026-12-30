@@ -8,6 +8,7 @@ mod hall;
 mod league;
 mod profiles;
 mod sites;
+mod wars;
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -82,6 +83,7 @@ pub struct Extras {
     pub league: bool,
     pub developer_profiles: bool,
     pub hall_of_fame: bool,
+    pub district_wars: bool,
     /// Shows the AI tools that the merges credit.
     pub factories: bool,
     /// Offers the replay.
@@ -120,6 +122,8 @@ pub fn Page(
     let profiles = extras.developer_profiles && extras.scope != Scope::Mine;
     let mut hall_open = use_signal(|| false);
     let hall = extras.hall_of_fame && extras.scope != Scope::Mine;
+    let mut war_open = use_signal(|| false);
+    let wars = extras.district_wars && extras.scope == Scope::Company;
     let mut cinema_open = use_signal(|| false);
     let mut goals_open = use_signal(|| false);
     let mut period = use_signal(Period::default);
@@ -200,6 +204,7 @@ pub fn Page(
         footer {
             if profiles {button {onclick:move |_|standings.set(Some(Some(String::new()))), "Profiles"}}
             if hall {button {onclick:move |_|hall_open.set(true), "Hall of Fame"}}
+            if wars {button {onclick:move |_|war_open.set(true), "District Wars"}}
             if extras.factories {
                 {factories::shares(d.mrs(period()))}
             }
@@ -245,6 +250,7 @@ pub fn Page(
             cinema::Cinema { dashboard, initial: period(), onclose: move |_| cinema_open.set(false) }
         }
         if hall && hall_open(){hall::Gallery{dashboard,archive:extras.honors,onclose:move |_|hall_open.set(false)}}
+        if wars && war_open(){wars::Map{dashboard,onclose:move |_|war_open.set(false)}}
         if table() {
             Numbers { dashboard, forge, onclose: move |_| table.set(false) }
         }
@@ -910,6 +916,7 @@ mod tests {
             league: true,
             developer_profiles: false,
             hall_of_fame: false,
+            district_wars: false,
             honors: Vec::new(),
             factories: true,
             cinema: true,

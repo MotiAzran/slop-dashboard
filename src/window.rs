@@ -327,6 +327,7 @@ fn App() -> Element {
             league: experiments.league,
             developer_profiles: experiments.developer_profiles,
             hall_of_fame: experiments.hall_of_fame,
+            district_wars: experiments.district_wars,
             honors: everyone
                 .read()
                 .honors

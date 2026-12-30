@@ -113,6 +113,7 @@ clickable_periods = true
 ai_factories = true
 team = ["my-group"]
 company = ["my-group", "another-group"]
+district_wars = true
 league = true
 developer_profiles = true
 ```
@@ -128,6 +129,7 @@ developer_profiles = true
 | `clickable_periods` | no | Click the week or month to see its whole city, and again to go back. |
 | `ai_factories` | no | A factory on the roof shows which AI tool made the slop: Claude, Codex, Gemini or a mix. The shares are below the city. |
 | `team`, `company` | no | Switch the city to everyone's merges in these GitLab groups or GitHub owners. Subgroups like `group/subgroup` work too, and so do single repositories on GitHub. |
+| `district_wars` | no | Open Company → District Wars. This requests and caches group author logins. Each weekly district starts with one tile while space remains. Remaining tiles go to the highest merges per active author divided by one plus tiles held. Click a territory or district to inspect its score. |
 | `league` | no | Shows who is behind the merges of the team and company cities: whoever merged the most in a repository, in the period that the city shows, stands on its roof, and the podium button opens this week's standings. |
 | `developer_profiles` | no | Use Profiles or click a rooftop resident in Team or Company to compare monthly cities and weekly totals. This requests and caches group author logins even without the league. |
 

@@ -158,6 +158,10 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>, config: Config) -> Exit
                 || experiments.hall_of_fame,
             ..details
         };
+        let details = Details {
+            authors: details.authors || experiments.district_wars,
+            ..details
+        };
         std::thread::spawn(move || {
             let publish = |store: &Store| {
                 let mut enriched;

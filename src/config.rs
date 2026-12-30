@@ -36,6 +36,7 @@ pub struct Experiments {
     pub league: bool,
     pub developer_profiles: bool,
     pub hall_of_fame: bool,
+    pub district_wars: bool,
     /// Goals, fireworks and building skins.
     pub achievements: bool,
     /// Groups or owners whose merges, by anyone, make up the team's city.
@@ -57,6 +58,7 @@ impl Default for Experiments {
             league: false,
             developer_profiles: false,
             hall_of_fame: false,
+            district_wars: false,
             achievements: true,
             team: Vec::new(),
             company: Vec::new(),
@@ -162,6 +164,7 @@ mod tests {
                 (e.league, "league"),
                 (e.developer_profiles, "developer_profiles"),
                 (e.hall_of_fame, "hall_of_fame"),
+                (e.district_wars, "district_wars"),
             ]
             .into_iter()
             .filter_map(|(on, name)| on.then_some(name))
@@ -219,6 +222,18 @@ mod tests {
         assert_eq!(experiments.groups(), ["port", "Town", "townhall"]);
         assert!(within("town/mill/a", &list(&["town"])));
         assert!(!within("townhall/a", &list(&["town"])));
+    }
+
+    #[test]
+    fn district_wars_is_opt_in() {
+        assert!(!Experiments::default().district_wars);
+        let cfg: Config = toml::from_str("[experiments]\ndistrict_wars = true").unwrap();
+        let wire = serde_json::to_string(&cfg.experiments).unwrap();
+        assert!(
+            serde_json::from_str::<Experiments>(&wire)
+                .unwrap()
+                .district_wars
+        );
     }
 
     #[test]
