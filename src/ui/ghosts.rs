@@ -1,9 +1,12 @@
 use super::*;
 use crate::stats::RepoStat;
 
-pub(super) fn city(d: &Dashboard, p: Period, look: Look) -> City {
+/// Repositories without a merge in the period get a small building if they have open work or are dormant.
+pub(super) fn city(d: &Dashboard, p: Period, open: &[Site], look: Look) -> City {
     let mut view = d.summary(p).clone();
-    for (repo, _) in &d.dormant {
+    // Open work comes first, in case there isn't room for all.
+    let open = open.iter().map(|s| &s.repo);
+    for repo in open.chain(d.dormant.iter().map(|(repo, _)| repo)) {
         if view.repo(repo).is_none() {
             view.repos.push(RepoStat {
                 repo: repo.clone(),
@@ -49,6 +52,18 @@ fn stale_lots_leave_totals_alone() {
     }];
     let d = Dashboard::new(&history, None, &now, None).with_dormant(&history, true);
     assert_eq!(d.dormant[0].1, 10);
-    assert_eq!(city(&d, Period::Day, Look::default()).buildings.len(), 1);
+    let look = Look::default();
+    assert_eq!(city(&d, Period::Day, &[], look).buildings.len(), 1);
+    // Two open MRs in one repository, and one in the dormant one.
+    let open = ["a/new", "a/new", "a/b"].map(|repo| Site {
+        repo: repo.into(),
+        id: 1,
+        state: crate::sites::State::Open,
+        net_deleted: 0,
+    });
+    let buildings = city(&d, Period::Day, &open, look).buildings;
+    let mut repos: Vec<_> = buildings.iter().map(|b| b.stat.repo.as_str()).collect();
+    repos.sort();
+    assert_eq!(repos, ["a/b", "a/new"]);
     assert!(d.day.repos.is_empty());
 }

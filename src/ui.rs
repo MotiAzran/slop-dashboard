@@ -434,7 +434,7 @@ fn Scene(
     period: ReadSignal<Period>,
     daylight: ReadSignal<bool>,
     crowd: ReadSignal<bool>,
-    sites: Vec<Site>,
+    sites: ReadSignal<Vec<Site>>,
     factories: bool,
     demolition: bool,
     league: bool,
@@ -451,14 +451,11 @@ fn Scene(
             varied: d.groups.is_colorful(),
             daylight: daylight(),
         };
-        if !d.dormant.is_empty() {
-            ghosts::city(&d, period(), look)
-        } else {
-            City::new(d.summary(period()), look)
-        }
+        ghosts::city(&d, period(), &sites.read(), look)
     });
     let city = city.read();
     let d = dashboard.read();
+    let sites = sites.read();
     let ages: HashMap<_, _> = d
         .dormant
         .iter()
