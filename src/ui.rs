@@ -2,6 +2,7 @@
 
 mod cinema;
 mod factories;
+mod ghosts;
 mod league;
 mod sites;
 
@@ -74,6 +75,7 @@ pub struct Extras {
     pub work: Option<Work>,
     /// Shows who merged what. The user's own city never does.
     pub league: bool,
+    pub ghost_town: bool,
     /// Shows the AI tools that the merges credit.
     pub factories: bool,
     /// Offers the replay.
@@ -133,7 +135,7 @@ pub fn Page(
                     div { key: "{i}", class: "burst", style: "left:{x}%;top:{y}%;color:{color};animation-delay:{delay}s" }
                 }
             }
-            Scene { dashboard, period, factories: extras.factories, league, onperson: move |name| standings.set(Some(Some(name))), sites: work.as_ref().map(|w| w.sites.clone()).unwrap_or_default(), daylight: extras.daytime == Some(Daytime::Day), crowd: extras.scope != Scope::Mine, forge, onopen }
+            Scene { dashboard, period, ghosts:extras.ghost_town, factories: extras.factories, league, onperson: move |name| standings.set(Some(Some(name))), sites: work.as_ref().map(|w| w.sites.clone()).unwrap_or_default(), daylight: extras.daytime == Some(Daytime::Day), crowd: extras.scope != Scope::Mine, forge, onopen }
             if weather == Weather::Fog {
                 div { class: "mist" }
                 div { class: "mist far" }
@@ -415,6 +417,7 @@ fn Scene(
     sites: Vec<Site>,
     factories: bool,
     league: bool,
+    ghosts: ReadSignal<bool>,
     onperson: EventHandler<String>,
     forge: Forge,
     onopen: EventHandler<String>,
@@ -428,10 +431,19 @@ fn Scene(
             varied: d.groups.is_colorful(),
             daylight: daylight(),
         };
-        City::new(d.summary(period()), look)
+        if ghosts() {
+            ghosts::city(&d, period(), look)
+        } else {
+            City::new(d.summary(period()), look)
+        }
     });
     let city = city.read();
     let d = dashboard.read();
+    let ages: HashMap<_, _> = d
+        .dormant
+        .iter()
+        .map(|(name, age)| (name.as_str(), *age))
+        .collect();
     let lit = lit_windows(d.mrs(period()), &d.groups, forge);
     let tower = Tower::new(lit.len());
     let when = d.names.when(period());
@@ -507,7 +519,7 @@ fn Scene(
                             }
                             path { d: "{b.dark_left.1}", fill: "{b.dark_left.0}" }
                             path { d: "{b.dark_right.1}", fill: "{b.dark_right.0}" }
-                            path { d: "{b.lit}", fill: "#ffd894" }
+                            if let Some(age)=ages.get(b.stat.repo.as_str()){ {ghosts::decay(b,*age)} }else{path { d: "{b.lit}", fill: "#ffd894" }}
                             if let Some(tool) = roofs.get(b.stat.repo.as_str()) {
                                 g { transform: "translate({factory_x(b):.1} {b.roof_y + 12.0:.1})", {factories::icon(*tool)} }
                             }
@@ -874,6 +886,7 @@ mod tests {
                 note: None,
             }),
             league: true,
+            ghost_town: false,
             factories: true,
             cinema: true,
             daytime: Some(Daytime::Day),
