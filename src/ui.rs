@@ -6,6 +6,7 @@ mod factories;
 mod ghosts;
 mod hall;
 mod league;
+mod profiles;
 mod sites;
 
 use std::collections::HashMap;
@@ -79,6 +80,7 @@ pub struct Extras {
     pub work: Option<Work>,
     /// Shows who merged what. The user's own city never does.
     pub league: bool,
+    pub developer_profiles: bool,
     pub hall_of_fame: bool,
     /// Shows the AI tools that the merges credit.
     pub factories: bool,
@@ -115,6 +117,7 @@ pub fn Page(
     let mut table = use_signal(|| false);
     // With the name of who was clicked, if any.
     let mut standings = use_signal(|| None::<Option<String>>);
+    let profiles = extras.developer_profiles && extras.scope != Scope::Mine;
     let mut hall_open = use_signal(|| false);
     let hall = extras.hall_of_fame && extras.scope != Scope::Mine;
     let mut cinema_open = use_signal(|| false);
@@ -125,7 +128,8 @@ pub fn Page(
     let when = d.names.when(period());
     let mut toggle = move |p| period.set(if period() == p { Period::Day } else { p });
     let work = extras.work.filter(|_| extras.scope == Scope::Mine);
-    let league = extras.league && extras.scope != Scope::Mine;
+    let standings_enabled = extras.league && extras.scope != Scope::Mine;
+    let league = standings_enabled || profiles;
     let guide = problem
         .as_ref()
         .and_then(|p| Guide::new(p, forge, host.as_deref()));
@@ -194,6 +198,7 @@ pub fn Page(
             }
         }
         footer {
+            if profiles {button {onclick:move |_|standings.set(Some(Some(String::new()))), "Profiles"}}
             if hall {button {onclick:move |_|hall_open.set(true), "Hall of Fame"}}
             if extras.factories {
                 {factories::shares(d.mrs(period()))}
@@ -204,7 +209,7 @@ pub fn Page(
             if let Some(version) = update {
                 a { href: update::PAGE, "Get Slop Meter {version}" }
             }
-            if league {
+            if standings_enabled {
                 button { "aria-label": "League", onclick: move |_| standings.set(Some(None)),
                     svg { view_box: "0 0 18 18",
                         path { d: "M1.5 15.5v-5h5v-7h5v5h5v7zM6.5 10.5v5M11.5 8.5v7" }
@@ -234,7 +239,7 @@ pub fn Page(
             }
         }
         if let Some(selected) = standings().filter(|_| league) {
-            league::Standings { dashboard, selected, onclose: move |_| standings.set(None) }
+            if profiles && selected.is_some() {profiles::Profiles{dashboard,name:selected.unwrap_or_default(),onclose:move |_|standings.set(None)}} else { league::Standings { dashboard, selected, onclose: move |_| standings.set(None) } }
         }
         if cinema_open() {
             cinema::Cinema { dashboard, initial: period(), onclose: move |_| cinema_open.set(false) }
@@ -903,6 +908,7 @@ mod tests {
                 note: None,
             }),
             league: true,
+            developer_profiles: false,
             hall_of_fame: false,
             honors: Vec::new(),
             factories: true,

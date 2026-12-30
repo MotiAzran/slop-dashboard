@@ -192,7 +192,7 @@ pub struct Summary {
 }
 
 impl Summary {
-    fn new(mrs: &[Mr], groups: &Groups) -> Self {
+    pub(crate) fn new(mrs: &[Mr], groups: &Groups) -> Self {
         let mut out = Summary {
             mrs: mrs.len(),
             ..Default::default()

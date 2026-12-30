@@ -153,7 +153,9 @@ pub fn run(forge: Forge, mode: Mode, date: Option<Date>, config: Config) -> Exit
             .hall_of_fame
             .then(|| (dir.join("hall-of-fame.json"), experiments.clone()));
         let details = Details {
-            authors: experiments.league || experiments.hall_of_fame,
+            authors: experiments.developer_profiles
+                || experiments.league
+                || experiments.hall_of_fame,
             ..details
         };
         std::thread::spawn(move || {

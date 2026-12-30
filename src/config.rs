@@ -34,6 +34,7 @@ pub struct Experiments {
     pub ghost_town: bool,
     /// Shows who merged what in the team and the company.
     pub league: bool,
+    pub developer_profiles: bool,
     pub hall_of_fame: bool,
     /// Goals, fireworks and building skins.
     pub achievements: bool,
@@ -54,6 +55,7 @@ impl Default for Experiments {
             day_and_night: true,
             ghost_town: false,
             league: false,
+            developer_profiles: false,
             hall_of_fame: false,
             achievements: true,
             team: Vec::new(),
@@ -158,6 +160,7 @@ mod tests {
                 (e.ghost_town, "ghost_town"),
                 (e.ai_factories, "ai_factories"),
                 (e.league, "league"),
+                (e.developer_profiles, "developer_profiles"),
                 (e.hall_of_fame, "hall_of_fame"),
             ]
             .into_iter()
@@ -191,6 +194,18 @@ mod tests {
         );
         assert_eq!(mixed.groups(), ["mill"]);
         assert!(parse("[experiments]\nfireworks = true").is_err());
+    }
+
+    #[test]
+    fn developer_profiles_is_opt_in() {
+        assert!(!Experiments::default().developer_profiles);
+        let cfg: Config = toml::from_str("[experiments]\ndeveloper_profiles = true").unwrap();
+        let wire = serde_json::to_string(&cfg.experiments).unwrap();
+        assert!(
+            serde_json::from_str::<Experiments>(&wire)
+                .unwrap()
+                .developer_profiles
+        );
     }
 
     #[test]
