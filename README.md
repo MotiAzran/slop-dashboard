@@ -112,6 +112,7 @@ ai_factories = true
 team = ["my-group"]
 company = ["my-group", "another-group"]
 league = true
+developer_profiles = true
 ```
 
 | | On by default | |
@@ -124,12 +125,13 @@ league = true
 | `ai_factories` | no | A factory on the roof shows which AI tool made the slop: Claude, Codex, Gemini or a mix. The shares are below the city. |
 | `team`, `company` | no | Switch the city to everyone's merges in these GitLab groups or GitHub owners. Subgroups like `group/subgroup` work too, and so do single repositories on GitHub. |
 | `league` | no | Shows who is behind the merges of the team and company cities: whoever merged the most in a repository, in the period that the city shows, stands on its roof, and the podium button opens this week's standings. |
+| `developer_profiles` | no | Use Profiles or click a rooftop resident in Team or Company to compare monthly cities and weekly totals. This requests and caches group author logins even without the league. |
 
 When everything is inside one group, every repository gets a color. With more than ten, colors repeat, but never next to each other.
 
-The team and company cities count merges per repository. The league and `developer_profiles` request group author logins when enabled. Their data covers the last 40 days and is updated every half hour. The first time, it can take several minutes to arrive.
+The team and company cities count merges per repository. Features that use author logins request them when enabled. Their data covers the last 40 days and is updated every half hour. The first time, it can take several minutes to arrive.
 
-In the league, a district's score is its merges per person. Tourist is for the most repositories, Diplomat for the most districts and Janitor for the most lines deleted on balance. Bots take part too. The logins stay in `everyone.json` on your computer, and turning the league off removes them the next time the app syncs. Turning it on fetches the 40 days again.
+In the league, a district's score is its merges per person. Tourist is for the most repositories, Diplomat for the most districts and Janitor for the most lines deleted on balance. Bots take part too. The logins stay in `everyone.json` on your computer, and turning off all features that use logins removes them the next time the app syncs. Turning it on fetches the 40 days again.
 
 The living city asks for your 30 most recently updated open MRs or PRs every two minutes while the window is open, and saves nothing. It only appears in your own city, not on past dates.
 
@@ -182,4 +184,4 @@ To compare with and without, `slop-meter --mock` uses the same settings on made-
 
 [MIT](LICENSE)
 
-Set `developer_profiles = true` under `[experiments]` with Team or Company configured. Profiles and rooftop residents use locally cached group author logins, even without the league. Compare two monthly cities and their weekly totals from Profiles.
+Set `hall_of_fame = true` under `[experiments]` for monthly statues in Team and Company. Architect rewards the most credited merges. Tourist, Diplomat and Janitor follow the league rules. Ties share awards. The selected month is provisional. The app caches author logins and records winners in hall-of-fame.json only when sync covers the entire previous month. Months missed outside the 40-day cache cannot be reconstructed. To remove past awards, quit and delete the archive.

@@ -2,6 +2,7 @@
 
 mod cinema;
 mod factories;
+mod hall;
 mod league;
 mod profiles;
 mod sites;
@@ -70,12 +71,14 @@ impl Scope {
 /// What the experiments add. The default has none of them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Extras {
+    pub honors: Vec<crate::honors::Month>,
     pub clickable_periods: bool,
     /// The user's open MRs or PRs. Only their own city shows them.
     pub work: Option<Work>,
     /// Shows who merged what. The user's own city never does.
     pub league: bool,
     pub developer_profiles: bool,
+    pub hall_of_fame: bool,
     /// Shows the AI tools that the merges credit.
     pub factories: bool,
     /// Offers the replay.
@@ -110,8 +113,9 @@ pub fn Page(
     let mut table = use_signal(|| false);
     // With the name of who was clicked, if any.
     let mut standings = use_signal(|| None::<Option<String>>);
-    let mut profile = use_signal(|| None::<String>);
     let profiles = extras.developer_profiles && extras.scope != Scope::Mine;
+    let mut hall_open = use_signal(|| false);
+    let hall = extras.hall_of_fame && extras.scope != Scope::Mine;
     let mut cinema_open = use_signal(|| false);
     let mut goals_open = use_signal(|| false);
     let mut period = use_signal(Period::default);
@@ -120,7 +124,8 @@ pub fn Page(
     let when = d.names.when(period());
     let mut toggle = move |p| period.set(if period() == p { Period::Day } else { p });
     let work = extras.work.filter(|_| extras.scope == Scope::Mine);
-    let league = extras.league && extras.scope != Scope::Mine;
+    let standings_enabled = extras.league && extras.scope != Scope::Mine;
+    let league = standings_enabled || profiles;
     let guide = problem
         .as_ref()
         .and_then(|p| Guide::new(p, forge, host.as_deref()));
@@ -137,7 +142,7 @@ pub fn Page(
                     div { key: "{i}", class: "burst", style: "left:{x}%;top:{y}%;color:{color};animation-delay:{delay}s" }
                 }
             }
-            Scene { dashboard, period, factories: extras.factories, league: league || profiles, onperson: move |name| if profiles {profile.set(Some(name))} else {standings.set(Some(Some(name)))}, sites: work.as_ref().map(|w| w.sites.clone()).unwrap_or_default(), daylight: extras.daytime == Some(Daytime::Day), crowd: extras.scope != Scope::Mine, forge, onopen }
+            Scene { dashboard, period, factories: extras.factories, league, onperson: move |name| standings.set(Some(Some(name))), sites: work.as_ref().map(|w| w.sites.clone()).unwrap_or_default(), daylight: extras.daytime == Some(Daytime::Day), crowd: extras.scope != Scope::Mine, forge, onopen }
             if weather == Weather::Fog {
                 div { class: "mist" }
                 div { class: "mist far" }
@@ -189,7 +194,8 @@ pub fn Page(
             }
         }
         footer {
-            if profiles {button {onclick:move |_|profile.set(Some(String::new())), "Profiles"}}
+            if profiles {button {onclick:move |_|standings.set(Some(Some(String::new()))), "Profiles"}}
+            if hall {button {onclick:move |_|hall_open.set(true), "Hall of Fame"}}
             if extras.factories {
                 {factories::shares(d.mrs(period()))}
             }
@@ -199,7 +205,7 @@ pub fn Page(
             if let Some(version) = update {
                 a { href: update::PAGE, "Get Slop Meter {version}" }
             }
-            if league {
+            if standings_enabled {
                 button { "aria-label": "League", onclick: move |_| standings.set(Some(None)),
                     svg { view_box: "0 0 18 18",
                         path { d: "M1.5 15.5v-5h5v-7h5v5h5v7zM6.5 10.5v5M11.5 8.5v7" }
@@ -229,12 +235,12 @@ pub fn Page(
             }
         }
         if let Some(selected) = standings().filter(|_| league) {
-            league::Standings { dashboard, selected, onclose: move |_| standings.set(None) }
+            if profiles && selected.is_some() {profiles::Profiles{dashboard,name:selected.unwrap_or_default(),onclose:move |_|standings.set(None)}} else { league::Standings { dashboard, selected, onclose: move |_| standings.set(None) } }
         }
         if cinema_open() {
             cinema::Cinema { dashboard, initial: period(), onclose: move |_| cinema_open.set(false) }
         }
-        if profiles {if let Some(name)=profile(){profiles::Profiles{dashboard,name,onclose:move |_|profile.set(None)}}}
+        if hall && hall_open(){hall::Gallery{dashboard,archive:extras.honors,onclose:move |_|hall_open.set(false)}}
         if table() {
             Numbers { dashboard, forge, onclose: move |_| table.set(false) }
         }
@@ -881,6 +887,8 @@ mod tests {
             }),
             league: true,
             developer_profiles: false,
+            hall_of_fame: false,
+            honors: Vec::new(),
             factories: true,
             cinema: true,
             daytime: Some(Daytime::Day),
