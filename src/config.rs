@@ -24,6 +24,7 @@ pub struct Experiments {
     pub clickable_periods: bool,
     /// The user's open MRs or PRs stand on the roofs.
     pub living_city: bool,
+    pub demolition_crew: bool,
     /// Roofs show which AI tools the merges credit.
     pub ai_factories: bool,
     /// Replays a period, and saves it as a GIF.
@@ -32,7 +33,7 @@ pub struct Experiments {
     pub day_and_night: bool,
     /// Shows who merged what in the team and the company.
     pub league: bool,
-    pub demolition_crew: bool,
+    pub hall_of_fame: bool,
     /// Goals, fireworks and building skins.
     pub achievements: bool,
     /// Groups or owners whose merges, by anyone, make up the team's city.
@@ -46,11 +47,12 @@ impl Default for Experiments {
         Experiments {
             clickable_periods: false,
             living_city: true,
+            demolition_crew: false,
             ai_factories: false,
             cinema: true,
             day_and_night: true,
             league: false,
-            demolition_crew: false,
+            hall_of_fame: false,
             achievements: true,
             team: Vec::new(),
             company: Vec::new(),
@@ -98,6 +100,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn demolition_crew_is_opt_in() {
+        assert!(!Experiments::default().demolition_crew);
+        let cfg: Config = toml::from_str("[experiments]\ndemolition_crew = true").unwrap();
+        let wire = serde_json::to_string(&cfg.experiments).unwrap();
+        assert!(
+            serde_json::from_str::<Experiments>(&wire)
+                .unwrap()
+                .demolition_crew
+        );
+    }
+
+    #[test]
     fn the_file_picks_the_forge() {
         let parse = |text| toml::from_str::<Config>(text).map(|c| c.forge);
         assert_eq!(parse("forge = \"github\""), Ok(Forge::GitHub));
@@ -123,12 +137,13 @@ mod tests {
             [
                 (e.achievements, "achievements"),
                 (e.living_city, "living_city"),
+                (e.demolition_crew, "demolition_crew"),
                 (e.cinema, "cinema"),
                 (e.clickable_periods, "clickable_periods"),
                 (e.day_and_night, "day_and_night"),
                 (e.ai_factories, "ai_factories"),
                 (e.league, "league"),
-                (e.demolition_crew, "demolition_crew"),
+                (e.hall_of_fame, "hall_of_fame"),
             ]
             .into_iter()
             .filter_map(|(on, name)| on.then_some(name))
@@ -143,7 +158,7 @@ mod tests {
         let off = "[experiments]\nachievements = false\nliving_city = false\ncinema = false\nday_and_night = false";
         assert!(on(&parse(off).unwrap()).is_empty());
         {
-            let key = "demolition_crew";
+            let key = "hall_of_fame";
             let enabled = parse(&format!("{off}\n{key} = true")).unwrap();
             assert_eq!(on(&enabled), [key]);
             let wire = serde_json::to_string(&enabled).unwrap();

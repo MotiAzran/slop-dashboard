@@ -105,6 +105,7 @@ These features can be turned on and off at the end of `config.toml`. Quit the ap
 [experiments]
 achievements = false
 living_city = false
+demolition_crew = true
 cinema = false
 day_and_night = false
 clickable_periods = true
@@ -118,6 +119,7 @@ league = true
 |---|---|---|
 | `achievements` | yes | Daily and monthly goals, behind the trophy button. Reaching one sets off fireworks, and monthly goals unlock building skins for good. |
 | `living_city` | yes | Your open MRs or PRs stand on the roofs, and in a list below the city: scaffolds are drafts, cranes are open, a light means that checks are running, and flames that they failed. A fire truck comes when they pass again. |
+| `demolition_crew` | no | Shows wrecking balls for merges with at least 250 net deletions. Click the rig to open the latest qualifying merge in the selected period. |
 | `cinema` | yes | Replay the day, week or month merge by merge, behind the play button, and save it as a GIF in your home folder. The GIF has dates and totals, but no names of repositories or people. |
 | `day_and_night` | yes | The sky follows your clock: dawn from 5:00, day from 7:00, dusk from 17:00, night from 19:00. |
 | `clickable_periods` | no | Click the week or month to see its whole city, and again to go back. |
@@ -127,7 +129,7 @@ league = true
 
 When everything is inside one group, every repository gets a color. With more than ten, colors repeat, but never next to each other.
 
-The team and company cities count merges per repository. Unless you turn on the league, they never read who made them. Their data covers the last 40 days and is updated every half hour. The first time, it can take several minutes to arrive.
+The team and company cities count merges per repository. The league and `hall_of_fame` request group author logins when enabled. Their data covers the last 40 days and is updated every half hour. The first time, it can take several minutes to arrive.
 
 In the league, a district's score is its merges per person. Tourist is for the most repositories, Diplomat for the most districts and Janitor for the most lines deleted on balance. Bots take part too. The logins stay in `everyone.json` on your computer, and turning the league off removes them the next time the app syncs. Turning it on fetches the 40 days again.
 
@@ -182,4 +184,4 @@ To compare with and without, `slop-meter --mock` uses the same settings on made-
 
 [MIT](LICENSE)
 
-Set `demolition_crew = true` under `[experiments]` to show wrecking balls for merges with at least 250 net deletions. Click the rig to open the latest qualifying merge in the selected period.
+Set `hall_of_fame = true` under `[experiments]` for monthly statues in Team and Company. Architect rewards the most credited merges. Tourist, Diplomat and Janitor follow the league rules. Ties share awards. The selected month is provisional. The app caches author logins and records winners in hall-of-fame.json only when sync covers the entire previous month. Months missed outside the 40-day cache cannot be reconstructed. To remove past awards, quit and delete the archive.
